@@ -1,36 +1,29 @@
+// Keep track of all professors found on the current page
+let pageProfessors = []; 
+
 // Content script: scans web pages for professor names from saved storage and marks them
 console.log("Professor Match content.js started");
-// DOM marker class added to matched professor name elements
 const MARKER_CLASS = "professor-match-marker";
 
-// Whitelist check: Only run on .edu domains or sites the user has approved
 async function isAllowedSite() {
   const hostname = window.location.hostname.toLowerCase();
-  
-  // Always allow .edu
   if (hostname.endsWith(".edu")) return true;
   
-  // Check custom whitelist
   const { allowedDomains = [] } = await chrome.storage.local.get("allowedDomains");
   return allowedDomains.some(domain => 
     hostname === domain || hostname.endsWith("." + domain)
   );
 }
 
-// Retrieve saved professors from extension storage
 async function getSavedProfessors() {
   const result = await chrome.storage.local.get("professors");
   return result.professors || [];
 }
 
-// Build one matcher per unique name pattern and keep all professor IDs that
-// share that pattern.
 function buildProfessorMatchers(professors) {
   const matchersByPattern = new Map();
-
   professors.forEach((professor, index) => {
     if (!professor.firstName || !professor.lastName) return;
-
     const firstName = professor.firstName.trim();
     const lastName = professor.lastName.trim();
     const professorKey = String(professor.id || `${firstName} ${lastName}:${index}`);
@@ -44,26 +37,21 @@ function buildProfessorMatchers(professors) {
         professorsById: new Map()
       });
     }
-
     matchersByPattern.get(patternKey).professorsById.set(professorKey, professor);
   });
-
   return [...matchersByPattern.values()];
 }
 
-// Check if an element already has a professor marker ancestor (avoid double-processing)
 function isAlreadyMarked(node) {
   return Boolean(node.parentElement?.closest(`.${MARKER_CLASS}`));
 }
 
-// Mark a single text node containing a professor name
 function markTextNode(textNode, professorMatchers) {
   const text = textNode.textContent;
-
-  // Find which professor name(s) appear in this text node
   let matchedName = null;
   let matchedText = null;
   let matchedProfessors = new Map();
+
   for (const matcher of professorMatchers) {
     const match = matcher.pattern.exec(text);
     if (match) {
@@ -72,8 +60,6 @@ function markTextNode(textNode, professorMatchers) {
         matchedText = match[0];
         matchedProfessors = new Map(matcher.professorsById);
       } else if (match[0] === matchedText) {
-        // Multiple professor patterns can match the same text, such as
-        // "F. Butt" for both Fain Butt and Frank Butt.
         for (const [professorId, professor] of matcher.professorsById) {
           matchedProfessors.set(professorId, professor);
         }
@@ -83,10 +69,8 @@ function markTextNode(textNode, professorMatchers) {
 
   if (!matchedName) return null;
 
-  // Split the text node around the matched name and wrap the match in a span
   const regex = new RegExp(`(${escapeRegex(matchedText)})`, "g");
   const parts = text.split(regex);
-
   if (parts.length <= 1) return null;
 
   const fragment = document.createDocumentFragment();
@@ -102,15 +86,23 @@ function markTextNode(textNode, professorMatchers) {
       markerButton.className = MARKER_CLASS;
       markerButton.textContent = part;
       
-      // Store only the professor ID on the marker for later use.
       if (matchedProfessorList.length === 1) {
         markerButton.dataset.professorId = matchedProfessorList[0].id || "";
       }
       
+      // Extract the surrounding text to find the course name (e.g., "Computer Science-22A")
+      const contextElement = textNode.parentElement.closest('div, td, li, tr');
+      const courseContext = contextElement ? contextElement.innerText.replace(/\n/g, ' ').trim() : "";
+      
+      // Save professors and their course context to the global array
+      matchedProfessorList.forEach(p => {
+        if (!pageProfessors.find(existing => existing.id === p.id)) {
+          pageProfessors.push({ ...p, courseContext });
+        }
+      });
+
       markerButton.title = `Professor: ${matchedText}`;
       markerButton.addEventListener("click", (event) => {
-        // Prevent a marker inside an existing link/button from triggering
-        // the page's original navigation or click handler as well.
         event.preventDefault();
         event.stopPropagation();
         
@@ -126,11 +118,12 @@ function markTextNode(textNode, professorMatchers) {
           existingPopover.remove();
           markerButton._professorPopover = null;
         } else {
+          // Pass the markerButton and courseContext so the popover can position itself and tell the AI the course
           const popover = createProfessorPopover(
             matchedProfessorList,
-            (professor) => {
-              markerButton.dataset.professorId = professor.id || "";
-            }
+            (professor) => { markerButton.dataset.professorId = professor.id || ""; },
+            markerButton,
+            courseContext
           );
           document.body.appendChild(popover);
           positionProfessorPopover(popover, markerButton);
@@ -140,7 +133,6 @@ function markTextNode(textNode, professorMatchers) {
       
       matchGroup.appendChild(markerButton);
 
-      // Display the rating underneath the marker without storing it in the DOM.
       if (matchedProfessorList.length === 1) {
         const matchedProfessor = matchedProfessorList[0];
         const ratingTag = document.createElement("span");
@@ -164,22 +156,13 @@ function markTextNode(textNode, professorMatchers) {
   return matchedName;
 }
 
-// Escape special regex characters
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Create one case-sensitive pattern for a professor. It supports forward and
-// reverse order, full names and initials, with a bounded middle-text wildcard.
 function getNamePattern(firstName, lastName) {
-  // Require the period for an initial so a normal word like "This" cannot
-  // be treated as the initial "T".
   const firstOrInitial = `(?:${escapeRegex(firstName)}|${escapeRegex(firstName.charAt(0))}\\.)`;
-  // Allow any characters between the first/initial and last name, but cap the
-  // search distance so one match cannot span an entire paragraph.
   const middleTokens = "[\\s\\S]{0,20}?";
-  
-  // KEEPING PARTNER'S REGEX FIX HERE
   const forward = `${firstOrInitial}${middleTokens}${escapeRegex(lastName)}`;
   const reverse = `${escapeRegex(lastName)}${middleTokens}${firstOrInitial}`;
   return new RegExp(`(?:${forward}|${reverse})`);
@@ -187,11 +170,7 @@ function getNamePattern(firstName, lastName) {
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "'": "&#39;",
-    '"': "&quot;"
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
   }[character]));
 }
 
@@ -201,95 +180,117 @@ function getProgressWidth(value, max) {
   return Math.max(0, Math.min(100, (number / max) * 100));
 }
 
-// Build the details panel shown after a professor is selected.
-function createProfessorDetailsPopover(professor) {
+// --- MAIN POPOVER FUNCTION ---
+function createProfessorDetailsPopover(professor, courseContext = "") {
   const popover = document.createElement("div");
   popover.className = "professor-popover";
   popover.setAttribute("role", "dialog");
+  
   const ratingWidth = getProgressWidth(professor.avgRating, 5);
   const difficultyWidth = getProgressWidth(professor.avgDifficulty, 5);
-  const rating = professor.avgRating ?? "N/A";
-  const difficulty = professor.avgDifficulty ?? "N/A";
+
+  const profileLinkHtml = professor.legacyId 
+    ? `<a class="professor-profile-link" href="https://www.ratemyprofessors.com/professor/${encodeURIComponent(professor.legacyId)}" target="_blank">Profile ↗</a>` 
+    : '';
 
   popover.innerHTML = `
-    <strong>${escapeHtml(professor.firstName || "")} ${escapeHtml(professor.lastName || "")}</strong>
-    <div class="professor-popover-subtitle">${escapeHtml(professor.department || "Department unavailable")}</div>
+    <div>
+      <strong>${escapeHtml(professor.firstName || "")} ${escapeHtml(professor.lastName || "")}</strong>
+      ${profileLinkHtml}
+    </div>
+    <div class="professor-popover-subtitle">${escapeHtml(professor.department || "")}</div>
+
     <div class="professor-stat-box">
-      <div class="professor-stat-row"><span>Rating</span><span>${escapeHtml(rating)}</span></div>
+      <div class="professor-stat-row"><span>Rating</span><span>${escapeHtml(professor.avgRating ?? "N/A")}</span></div>
       <div class="professor-progress-track"><div class="professor-progress-bar" style="width: ${ratingWidth}%"></div></div>
     </div>
     <div class="professor-stat-box">
-      <div class="professor-stat-row"><span>Difficulty</span><span>${escapeHtml(difficulty)}</span></div>
+      <div class="professor-stat-row"><span>Difficulty</span><span>${escapeHtml(professor.avgDifficulty ?? "N/A")}</span></div>
       <div class="professor-progress-track"><div class="professor-progress-bar" style="width: ${difficultyWidth}%"></div></div>
     </div>
-    <div class="professor-detail-row"><span>Ratings</span><strong>${escapeHtml(professor.numRatings ?? "N/A")}</strong></div>
-    <div class="professor-detail-row"><span>Would take again</span><strong>${escapeHtml(professor.wouldTakeAgainPercent ?? "N/A")}%</strong></div>
     
-    <!-- AI Input Section -->
     <div class="professor-ai-section">
-      <input type="text" class="professor-ai-input" placeholder="Ask about exams, homework, etc..." />
+      <div class="professor-ai-suggestions">
+        <button class="ai-suggestion-btn" data-prompt="Why did this professor get their specific rating?">🤔 Explain Rating</button>
+        <button class="ai-suggestion-btn" data-prompt="What do students specifically say about exams, quizzes, homework, projects, and grading?">📝 Exams & Assignments</button>
+        <button class="ai-suggestion-btn" data-prompt="Compare this professor to the other professors on this page teaching the same course.">⚖️ Compare Same Course</button>
+        <button class="ai-suggestion-btn" data-prompt="What is the overall workload, including time, reading, attendance, assignments, and exams?">📚 Overall Workload</button>
+      </div>
+
+      <input type="text" class="professor-ai-input" placeholder="Ask your own question..." />
       <button class="professor-ai-button">✨ Ask AI</button>
       <div class="professor-ai-response"></div>
     </div>
   `;
 
-  // Add the event listeners for the AI input
-  setTimeout(() => {
+  setTimeout(async () => {
     const aiBtn = popover.querySelector(".professor-ai-button");
     const aiInput = popover.querySelector(".professor-ai-input");
     const aiResponse = popover.querySelector(".professor-ai-response");
 
-    if (aiBtn && aiInput && aiResponse) {
-      const handleAIRequest = async () => {
-        const question = aiInput.value.trim();
-        if (!question) return;
+    if (!aiBtn || !aiInput || !aiResponse) return;
 
-        // Set up the loading state
-        aiBtn.disabled = true;
-        aiBtn.textContent = "Analyzing...";
+    const storageKey = `chat_${professor.id}`;
+    const cached = await chrome.storage.local.get(storageKey);
+    let history = cached[storageKey] || [];
+
+    if (history.length > 0) {
+      const lastUser = history.filter(m => m.role === "user").pop();
+      const lastAI = history.filter(m => m.role === "assistant").pop();
+      if (lastUser) aiInput.value = lastUser.content;
+      if (lastAI) {
+        aiResponse.textContent = lastAI.content;
         aiResponse.style.display = "block";
-        aiResponse.textContent = "🤖 Reading student reviews...";
-
-        try {
-          // Call the agent function from ai.js
-          const answer = await runAIAgent(professor, question);
-          aiResponse.textContent = answer;
-        } catch (error) {
-          aiResponse.textContent = "Error analyzing reviews. Check your API key.";
-        } finally {
-          // Reset the button when done
-          aiBtn.disabled = false;
-          aiBtn.textContent = "✨ Ask AI";
-        }
-      };
-
-      aiBtn.addEventListener("click", handleAIRequest);
-      
-      // Let the user press Enter instead of clicking the button
-      aiInput.addEventListener("keypress", (e) => {
-        if (e.key === "Enter") handleAIRequest();
-      });
+      }
     }
-  }, 10); // Slight delay to make sure the DOM is ready
 
-  if (professor.legacyId) {
-    const profileLink = document.createElement("a");
-    profileLink.className = "professor-profile-link";
-    profileLink.href = `https://www.ratemyprofessors.com/professor/${encodeURIComponent(professor.legacyId)}`;
-    profileLink.target = "_blank";
-    profileLink.rel = "noopener noreferrer";
-    profileLink.textContent = "View Full Profile";
-    popover.appendChild(profileLink);
-  }
+    const handleAIRequest = async () => {
+      const question = aiInput.value.trim();
+      if (!question) return;
+
+      aiBtn.disabled = true;
+      aiBtn.textContent = "Analyzing...";
+      aiResponse.style.display = "block";
+      aiResponse.textContent = "🤖 Thinking...";
+
+      try {
+        // Pass courseContext to the AI
+        const answer = await runAIAgent(professor, question, history, courseContext);
+        aiResponse.textContent = answer;
+        
+        history.push({ role: "user", content: question });
+        history.push({ role: "assistant", content: answer });
+        if (history.length > 10) history.splice(0, 2); 
+        
+        await chrome.storage.local.set({ [storageKey]: history });
+        
+      } catch (error) {
+        aiResponse.textContent = "Error. Check API Key.";
+      } finally {
+        aiBtn.disabled = false;
+        aiBtn.textContent = "✨ Ask AI";
+      }
+    };
+
+    aiBtn.addEventListener("click", handleAIRequest);
+    aiInput.addEventListener("keypress", (e) => { if (e.key === "Enter") handleAIRequest(); });
+
+    popover.querySelectorAll(".ai-suggestion-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        aiInput.value = btn.dataset.prompt;
+        handleAIRequest();
+      });
+    });
+  }, 10); 
 
   return popover;
 }
 
-// Show a chooser when the same visible name can refer to multiple professors.
-function createProfessorPopover(professors, onSelect) {
+// --- CHOOSER POPOVER (Multiple Matches) ---
+function createProfessorPopover(professors, onSelect, marker, courseContext = "") {
   if (professors.length === 1) {
     onSelect?.(professors[0]);
-    return createProfessorDetailsPopover(professors[0]);
+    return createProfessorDetailsPopover(professors[0], courseContext);
   }
 
   const popover = document.createElement("div");
@@ -316,7 +317,10 @@ function createProfessorPopover(professors, onSelect) {
     choice.addEventListener("click", (event) => {
       event.stopPropagation();
       onSelect?.(professor);
-      popover.replaceWith(createProfessorDetailsPopover(professor));
+      const newPopover = createProfessorDetailsPopover(professor, courseContext);
+      popover.replaceWith(newPopover);
+      // Re-position the new popover relative to the marker button!
+      if (marker) positionProfessorPopover(newPopover, marker);
     });
     popover.appendChild(choice);
   }
@@ -324,59 +328,48 @@ function createProfessorPopover(professors, onSelect) {
   return popover;
 }
 
-// Position the popover inside the viewport, preferring above the marker and
-// falling below it when there is not enough room above.
 function positionProfessorPopover(popover, marker) {
   const padding = 8;
   const gap = 8;
   const markerRect = marker.getBoundingClientRect();
+  const scrollX = window.scrollX || window.pageXOffset;
+  const scrollY = window.scrollY || window.pageYOffset;
 
-  // Measure after insertion, but keep it hidden while calculating its bounds.
   popover.style.visibility = "hidden";
   const popoverRect = popover.getBoundingClientRect();
   const width = popoverRect.width;
   const height = popoverRect.height;
 
-  let left = markerRect.left;
-  left = Math.min(left, window.innerWidth - width - padding);
-  left = Math.max(left, padding);
+  let left = markerRect.left + scrollX;
+  left = Math.min(left, window.innerWidth + scrollX - width - padding);
+  left = Math.max(left, scrollX + padding);
 
-  let top = markerRect.top - height - gap;
-  if (top < padding) {
-    top = markerRect.bottom + gap;
+  let top = markerRect.top + scrollY - height - gap;
+  if (top < scrollY + padding) {
+    top = markerRect.bottom + scrollY + gap;
   }
-  top = Math.min(top, window.innerHeight - height - padding);
-  top = Math.max(top, padding);
+  top = Math.min(top, window.innerHeight + scrollY - height - padding);
+  top = Math.max(top, scrollY + padding);
 
   popover.style.left = `${left}px`;
   popover.style.top = `${top}px`;
   popover.style.visibility = "visible";
 }
 
-// Walk the DOM tree and mark professor names
 function markProfessorsOnPage(professorMatchers) {
   const walker = document.createTreeWalker(
     document.body,
     NodeFilter.SHOW_TEXT,
     {
       acceptNode(node) {
-        // Skip empty text, script/style tags, and already-marked elements
-        if (!node.textContent || !node.textContent.trim()) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (node.parentElement?.closest("script, style, .professor-popover")) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (isAlreadyMarked(node)) {
-          return NodeFilter.FILTER_REJECT;
-        }
+        if (!node.textContent || !node.textContent.trim()) return NodeFilter.FILTER_REJECT;
+        if (node.parentElement?.closest("script, style, .professor-popover")) return NodeFilter.FILTER_REJECT;
+        if (isAlreadyMarked(node)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     }
   );
 
-  // Collect nodes before replacing any of them. Mutating the DOM while a
-  // TreeWalker is traversing it can detach its current node and stop walking.
   const textNodes = [];
   let node;
   while ((node = walker.nextNode())) {
@@ -394,32 +387,27 @@ function markProfessorsOnPage(professorMatchers) {
   return matchedNames;
 }
 
-// Main entry point: scan page for professors
 async function scanPageForProfessors() {
   if (isScanning) return;
   isScanning = true;
 
   try {
     const professors = await getSavedProfessors();
-    if (!professors || professors.length === 0) return; // No professors saved
+    if (!professors || professors.length === 0) return; 
 
-    // First filter the full professor list using visible body text.
     const professorMatchers = buildProfessorMatchers(professors);
     const bodyText = document.body.textContent || "";
     const comparableBodyText = bodyText.trim();
+    
     const potentialMatches = professorMatchers.filter((matcher) =>
       matcher.pattern.test(comparableBodyText)
     );
 
-    console.log("Professor Match potential matches:", potentialMatches.map(({ name }) => name));
-    if (potentialMatches.length === 0) return; // No potential matches on this page
+    pageProfessors = []; // Clear global array before populating
 
-    // Walk the DOM only with the reduced list and compare both name formats again.
+    if (potentialMatches.length === 0) return; 
+
     const matches = markProfessorsOnPage(potentialMatches);
-    console.log("Professor Match actual matches:", matches);
-
-    // Discard mutation records created by inserting our own markers so the
-    // observer does not schedule another scan for each marker we added.
     pageObserver.takeRecords();
   } catch (error) {
     console.error("Professor Match content script error:", error);
@@ -431,13 +419,9 @@ async function scanPageForProfessors() {
 let isScanning = false;
 let scanTimer = null;
 
-// Close any open professor popover when the user clicks elsewhere on the page.
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
-  if (
-    event.target.closest(`.${MARKER_CLASS}`) ||
-    event.target.closest(".professor-popover")
-  ) {
+  if (event.target.closest(`.${MARKER_CLASS}`) || event.target.closest(".professor-popover")) {
     return;
   }
 
@@ -446,7 +430,6 @@ document.addEventListener("click", (event) => {
   });
 });
 
-// Debounce scans so several DOM updates from one page render cause only one scan.
 function scheduleScan() {
   if (scanTimer !== null) window.clearTimeout(scanTimer);
   scanTimer = window.setTimeout(() => {
@@ -455,23 +438,15 @@ function scheduleScan() {
   }, 250);
 }
 
-// Pages such as course schedules often render their content after document_idle.
-// Observe later DOM changes so dynamically inserted professor names are scanned too.
 const pageObserver = new MutationObserver((mutations) => {
   if (isScanning) return;
-  
   const pageChanged = mutations.some((mutation) => mutation.type === "childList" || mutation.type === "characterData");
   if (pageChanged) scheduleScan();
 });
 
-// Start extension only if the current site is .edu or whitelisted
 async function startExtension() {
   const allowed = await isAllowedSite();
-  if (!allowed) {
-    return; // Exit immediately if site is not allowed
-  }
-
-  console.log("Professor Match started on allowed site:", window.location.hostname);
+  if (!allowed) return; 
 
   pageObserver.observe(document.body, {
     subtree: true,
@@ -479,9 +454,7 @@ async function startExtension() {
     characterData: true
   });
 
-  // Scan the current DOM immediately
   scanPageForProfessors();
 }
 
-// Call the start function
 startExtension();

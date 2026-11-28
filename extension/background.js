@@ -1,5 +1,104 @@
 // Background service worker
 
+const AI_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "fetch_professor_reviews",
+      description: "Fetch review evidence including course, grade, attendance, tags, and comments. Use this for exams, homework, workload, or rating questions.",
+      parameters: {
+        type: "object",
+        properties: { professorId: { type: "string" } },
+        required: ["professorId"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_professors_by_course",
+      description: "Search the entire selected school by inspecting professor reviews for a specific course, not just the current webpage.",
+      parameters: {
+        type: "object",
+        properties: { courseName: { type: "string" } },
+        required: ["courseName"]
+      }
+    }
+  }
+];
+
+async function runAIAgentFromBackground({ professor, userQuestion, history = [], courseContext = "" }) {
+  const { apiKey } = await chrome.storage.local.get("apiKey");
+  if (!apiKey || !apiKey.startsWith("sk-or-")) {
+    throw new Error("Please save a valid OpenRouter API key in the extension popup.");
+  }
+
+  const messages = [
+    {
+      role: "system",
+      content: `You are an academic advisor analyzing Professor ${professor.firstName || ""} ${professor.lastName || ""}.
+      Professor ID: ${professor.id}.
+      Page course context: ${courseContext || "not available"}.
+      Use tools when the answer depends on reviews or comparisons. For exams and homework, focus on assessment evidence such as tests, quizzes, assignments, projects, and grading. For overall workload, summarize all workload signals, including time, reading, attendance, assignments, and exams. For either type of question, call fetch_professor_reviews first. Do not invent facts or treat one student's comment as universal.
+      For a same-course comparison, identify the course from the reviews, page context, or user's message, then call search_professors_by_course. This searches the selected school, not only the current webpage. Exclude the current professor and compare rating, difficulty, workload, exams, homework, attendance, and review count. If the tool returns no matches, say that RMP has no matching course reviews; do not claim that nobody teaches the course.`
+    },
+    ...history,
+    { role: "user", content: userQuestion }
+  ];
+
+  for (let turn = 0; turn < 4; turn++) {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.5-flash",
+        messages,
+        tools: AI_TOOLS,
+        tool_choice: "auto",
+        max_tokens: 1000
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error?.message || `OpenRouter request failed (${response.status}).`);
+    }
+
+    const aiMessage = data.choices?.[0]?.message;
+    if (!aiMessage) throw new Error("OpenRouter returned no assistant message.");
+
+    if (!aiMessage.tool_calls?.length) {
+      return aiMessage.content || "The AI returned an empty answer.";
+    }
+
+    messages.push(aiMessage);
+    for (const toolCall of aiMessage.tool_calls) {
+      const args = JSON.parse(toolCall.function.arguments || "{}");
+      let toolResult;
+
+      if (toolCall.function.name === "fetch_professor_reviews") {
+        toolResult = await fetchProfessorReviewsFromBackground(args.professorId || professor.id);
+      } else if (toolCall.function.name === "search_professors_by_course") {
+        toolResult = await searchProfsByCourse(args.courseName);
+      } else {
+        toolResult = { error: `Unknown tool: ${toolCall.function.name}` };
+      }
+
+      messages.push({
+        role: "tool",
+        tool_call_id: toolCall.id,
+        name: toolCall.function.name,
+        content: JSON.stringify(toolResult)
+      });
+    }
+  }
+
+  return "I could not finish the tool-assisted answer. Please try again.";
+}
+
 // Open onboarding on first install
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") {
@@ -9,7 +108,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-// The GraphQL query for all professors
+// TTL refresh logic
 const ALL_TEACHERS_QUERY = `
   query AllSchoolTeachers(
     $query: TeacherSearchQuery!
@@ -63,21 +162,14 @@ async function fetchAllProfessors(schoolId) {
   return allProfessors;
 }
 
-// The startup check (TTL)
 chrome.runtime.onStartup.addListener(async () => {
-  console.log("Chrome started. Checking professor data freshness...");
-
-  const { schoolId, professorsLoadedAt } = await chrome.storage.local.get([
-    "schoolId", "professorsLoadedAt"
-  ]);
-
+  const { schoolId, professorsLoadedAt } = await chrome.storage.local.get(["schoolId", "professorsLoadedAt"]);
   if (!schoolId) return;
 
   const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
   const isStale = !professorsLoadedAt || (Date.now() - professorsLoadedAt > THIRTY_DAYS);
 
   if (isStale) {
-    console.log("Data is older than 30 days. Fetching new list in background...");
     try {
       const allProfessors = await fetchAllProfessors(schoolId);
       await chrome.storage.local.set({
@@ -85,64 +177,152 @@ chrome.runtime.onStartup.addListener(async () => {
         professorsLoadedAt: Date.now(),
         totalProfessors: allProfessors.length
       });
-      console.log(`Successfully refreshed ${allProfessors.length} professors on startup!`);
+      console.log("Background refresh complete.");
     } catch (error) {
       console.error("Failed to auto-refresh professors:", error);
     }
   }
 });
 
-// --- AI AGENT MESSAGE LISTENER ---
+// Message listener for AI tools
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === "RUN_AI_AGENT") {
+    runAIAgentFromBackground(request)
+      .then((answer) => sendResponse({ success: true, answer }))
+      .catch((error) => sendResponse({ success: false, error: error.message }));
+    return true;
+  }
+
   if (request.action === "FETCH_RMP_REVIEWS") {
     fetchProfessorReviewsFromBackground(request.professorId)
       .then((reviews) => sendResponse({ success: true, reviews }))
       .catch((error) => sendResponse({ success: false, error: error.message }));
-    
-    return true; // Keep message channel open for async response
+    return true; // Keep message channel open
+  }
+
+  if (request.action === "SEARCH_COURSE_PROFS") {
+    searchProfsByCourse(request.courseName)
+      .then((data) => sendResponse({ success: true, data }))
+      .catch((error) => sendResponse({ success: false, error: error.message }));
+    return true; 
   }
 });
 
-const TEACHER_REVIEWS_QUERY = `
-  query TeacherRatingsQuery($id: ID!, $first: Int!) {
-    node(id: $id) {
-      ... on Teacher {
-        ratings(first: $first) {
-          edges {
-            node {
-              comment
-              class
+// API fetch functions
+
+// Fetch rich data (tags, grades) so the AI can answer questions
+async function fetchProfessorReviewsFromBackground(professorId) {
+  const query = `
+    query TeacherRatingsQuery($id: ID!, $first: Int!) {
+      node(id: $id) {
+        ... on Teacher {
+          ratings(first: $first) {
+            edges {
+              node {
+                comment class grade wouldTakeAgain attendanceMandatory ratingTags
+              }
             }
           }
         }
       }
     }
-  }
-`;
+  `;
 
-async function fetchProfessorReviewsFromBackground(professorId) {
   const response = await fetch("https://www.ratemyprofessors.com/graphql", {
     method: "POST",
     headers: { 
       "Content-Type": "application/json",
-      "Authorization": "Basic dGVzdDp0ZXN0" // Required by RMP to prevent blocking
+      "Authorization": "Basic dGVzdDp0ZXN0" 
     },
     body: JSON.stringify({
       operationName: "TeacherRatingsQuery",
-      query: TEACHER_REVIEWS_QUERY,
-      variables: { id: professorId, first: 20 }
+      query: query,
+      variables: { id: professorId, first: 30 }
     })
   });
 
-  if (!response.ok) {
-    throw new Error(`RMP returned status ${response.status}`);
-  }
+  if (!response.ok) throw new Error(`RMP status ${response.status}`);
 
   const result = await response.json();
-  const reviews = result.data?.node?.ratings?.edges || [];
-  const comments = reviews
-    .map((edge) => edge.node.comment)
-    .filter((comment) => comment && comment.trim() !== "");
+  if (result.errors?.length) {
+    throw new Error(`RMP rejected the review query: ${result.errors.map(error => error.message).join("; ")}`);
+  }
 
-  return comments.length > 0 ? comments : ["No written reviews available for this professor."];
+  const reviews = result.data?.node?.ratings?.edges || [];
+  if (reviews.length === 0) return ["No reviews found on RMP for this professor."];
+
+  // Format into string so AI can read all details
+  return reviews.map(edge => {
+    const r = edge.node;
+    let parts = [];
+    if (r.class) parts.push(`Course: ${r.class}`);
+    if (r.grade && r.grade !== "Not sure yet") parts.push(`Grade: ${r.grade}`);
+    if (r.attendanceMandatory && r.attendanceMandatory !== "Not sure yet") {
+      parts.push(`Attendance: ${r.attendanceMandatory}`);
+    }
+    if (r.ratingTags) {
+      const tags = Array.isArray(r.ratingTags) ? r.ratingTags.join(", ") : r.ratingTags;
+      if (tags) parts.push(`Tags: ${tags}`);
+    }
+    if (r.comment && r.comment.trim() !== "") parts.push(`Comment: "${r.comment.trim()}"`);
+    return parts.join(" | ");
+  });
+}
+
+function normalizeCourseName(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+// Search the entire selected school by checking course names in reviews.
+async function searchProfsByCourse(courseName) {
+  const targetCourse = normalizeCourseName(courseName);
+  if (!targetCourse) throw new Error("No course code was provided.");
+
+  const { professors = [] } = await chrome.storage.local.get("professors");
+  if (!professors.length) throw new Error("No professors are loaded for the selected school.");
+
+  const matches = [];
+  let failedCount = 0;
+  const batchSize = 6;
+
+  for (let start = 0; start < professors.length; start += batchSize) {
+    const batch = professors.slice(start, start + batchSize);
+    const results = await Promise.all(batch.map(async (professor) => {
+      try {
+        const reviewLines = await fetchProfessorReviewsFromBackground(professor.id);
+        const courseReviews = reviewLines.filter((line) => {
+          const match = line.match(/Course:\s*([^|]+)/i);
+          return match && normalizeCourseName(match[1]) === targetCourse;
+        });
+
+        if (!courseReviews.length) return null;
+        return {
+          id: professor.id,
+          firstName: professor.firstName,
+          lastName: professor.lastName,
+          department: professor.department,
+          avgRating: professor.avgRating,
+          avgDifficulty: professor.avgDifficulty,
+          numRatings: professor.numRatings,
+          course: courseName,
+          courseReviewCount: courseReviews.length,
+          courseReviews: courseReviews.slice(0, 10)
+        };
+      } catch (error) {
+        failedCount++;
+        console.warn(`Could not inspect ${professor.firstName} ${professor.lastName}:`, error.message);
+        return null;
+      }
+    }));
+
+    matches.push(...results.filter(Boolean));
+  }
+
+  if (!matches.length && failedCount > 0) {
+    throw new Error(`RMP review requests failed for ${failedCount} professors. The comparison cannot be trusted yet.`);
+  }
+
+  return matches
+    .sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0))
+    .slice(0, 10);
 }

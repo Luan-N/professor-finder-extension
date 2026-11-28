@@ -31,51 +31,56 @@
   white-space: nowrap;
 }
 
+/* Popover */
 .professor-popover {
-  position: fixed;
+  position: absolute;
   left: 0;
   top: 0;
   z-index: 2147483647;
-  min-width: 260px;
-  max-width: 320px;
-  padding: 14px;
+  width: 380px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 20px);
+  padding: 12px;
   margin: 0;
   background: #fff;
   color: #222;
   border: 1px solid #ead9a0;
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
-  max-height: calc(100vh - 16px);
   overflow-y: auto;
   font: 13px/1.4 Arial, sans-serif;
   text-align: left;
+  display: flex;
+  flex-direction: column;
 }
 
 .professor-popover strong {
-  display: block;
+  display: inline;
   color: #6b5210;
   font-size: 15px;
-  margin-bottom: 3px;
 }
 
 .professor-popover-subtitle {
   color: #666;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
 }
 
+/* Stats */
 .professor-stat-box {
   background: #fff9df;
   border: 1px solid #f0df9c;
-  border-radius: 8px;
-  padding: 9px;
-  margin-bottom: 8px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
 }
 
 .professor-stat-row {
   display: flex;
   justify-content: space-between;
   font-weight: 600;
-  margin-bottom: 5px;
+  font-size: 12px;
+  margin-bottom: 4px;
 }
 
 .professor-progress-track {
@@ -94,10 +99,104 @@
 .professor-detail-row {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
+  padding: 2px 0;
+  font-size: 12px;
   color: #444;
 }
+
+.professor-profile-link {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 6px;
+  background: #d4a017 !important;
+  color: #fff !important;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 10px;
+  text-decoration: none !important;
+  vertical-align: middle;
+}
+
+/* AI Section */
+.professor-ai-section {
+  margin-top: 10px;
+  border-top: 1px solid #f0df9c;
+  padding-top: 10px;
+}
+
+/* Horizontal Scrolling Chips */
+.professor-ai-suggestions {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+}
+
+.professor-ai-suggestions::-webkit-scrollbar { height: 4px; }
+.professor-ai-suggestions::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+.ai-suggestion-btn {
+  background: #f0f4f8;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-suggestion-btn:hover { background: #e2e8f0; }
+
+/* Input & Button */
+.professor-ai-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #ead9a0;
+  border-radius: 6px;
+  font-size: 12px;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+  outline: none;
+}
+
+.professor-ai-input:focus { border-color: #d4a017; }
+
+.professor-ai-button {
+  width: 100%;
+  padding: 8px;
+  background-color: #d4a017;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-weight: bold;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.professor-ai-button:disabled { background-color: #ccc; cursor: wait; }
+
+/* Scrollable AI Reply Box */
+.professor-ai-response {
+  display: none;
+  margin-top: 8px;
+  padding: 10px;
+  background-color: #f9f9f9;
+  border-left: 3px solid #d4a017;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #333;
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.professor-ai-response::-webkit-scrollbar { width: 6px; }
+.professor-ai-response::-webkit-scrollbar-thumb { background: #d4a017; border-radius: 4px; }
 
 .professor-choice {
   display: block;
@@ -112,83 +211,4 @@
   font: inherit;
   text-align: left;
 }
-
-.professor-choice:hover {
-  background: #ffe082;
-}
-
-.professor-profile-link {
-  display: block;
-  margin-top: 12px;
-  padding: 8px 10px;
-  background: #d4a017 !important;
-  color: #000 !important;
-  border-radius: 6px;
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none !important;
-}
-
-.professor-profile-link:hover {
-  background: #b8860b !important;
-  color: #000 !important;
-  text-decoration: none !important;
-}
-
-/* AI Features */
-.professor-ai-section {
-  margin-top: 15px;
-  border-top: 1px solid #f0df9c;
-  padding-top: 12px;
-}
-
-.professor-ai-input {
-  width: 100%;
-  padding: 8px;
-  border: 1px solid #ead9a0;
-  border-radius: 6px;
-  font-size: 12px;
-  box-sizing: border-box;
-  margin-bottom: 8px;
-  outline: none;
-  font-family: inherit;
-}
-
-.professor-ai-input:focus {
-  border-color: #d4a017;
-}
-
-.professor-ai-button {
-  width: 100%;
-  padding: 8px;
-  background-color: #d4a017;
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-weight: bold;
-  cursor: pointer;
-  font-size: 12px;
-  transition: background 0.2s;
-}
-
-.professor-ai-button:hover {
-  background-color: #b8860b;
-}
-
-.professor-ai-button:disabled {
-  background-color: #ccc;
-  cursor: wait;
-}
-
-.professor-ai-response {
-  display: none;
-  margin-top: 10px;
-  padding: 10px;
-  background-color: #f9f9f9;
-  border-left: 3px solid #d4a017;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #333;
-  white-space: pre-wrap; /* Keeps line breaks from the AI response */
-}
+.professor-choice:hover { background: #ffe082; }
