@@ -16,3 +16,22 @@ async function runAIAgent(professor, userQuestion, history = [], courseContext =
     );
   });
 }
+
+// The comparison button uses a dedicated path so it does not depend on the
+// model deciding whether it should call the comparison tool.
+async function runProfessorComparison(professor, courseContext = "") {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(
+      { action: "RUN_COMPARISON", professor, courseContext },
+      (response) => {
+        if (chrome.runtime.lastError) {
+          resolve(`Error: ${chrome.runtime.lastError.message}`);
+        } else if (!response?.success) {
+          resolve(`Error: ${response?.error || "Comparison failed."}`);
+        } else {
+          resolve(response.answer || "The comparison returned an empty answer.");
+        }
+      }
+    );
+  });
+}

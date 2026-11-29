@@ -319,6 +319,10 @@ continueButton.addEventListener("click", async () => {
     schoolName: selectedSchool.name,
     schoolCity: selectedSchool.city,
     schoolState: selectedSchool.state,
+    // A new school needs a fresh course index. Old review caches can remain
+    // available, but they will not be used for this school's comparisons.
+    courseIndex: {},
+    courseIndexProfessorIds: []
   });
 
   // Load and store all professors for the selected school directly (no background messaging)

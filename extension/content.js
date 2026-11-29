@@ -1,5 +1,20 @@
 // Keep track of all professors found on the current page
 let pageProfessors = []; 
+let activeComparisonResponse = null;
+
+chrome.runtime.onMessage.addListener((request) => {
+  if (request.action !== "COMPARISON_PROGRESS" || !activeComparisonResponse?.isConnected) {
+    return;
+  }
+
+  if (request.fromCache) {
+    activeComparisonResponse.textContent = "🤖 Using saved comparison data...";
+    return;
+  }
+
+  activeComparisonResponse.textContent =
+    `🤖 Checking professors ${request.current} of ${request.total}...`;
+});
 
 // Content script: scans web pages for professor names from saved storage and marks them
 console.log("Professor Match content.js started");
@@ -213,7 +228,7 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
       <div class="professor-ai-suggestions">
         <button class="ai-suggestion-btn" data-prompt="Why did this professor get their specific rating?">🤔 Explain Rating</button>
         <button class="ai-suggestion-btn" data-prompt="What do students specifically say about exams, quizzes, homework, projects, and grading?">📝 Exams & Assignments</button>
-        <button class="ai-suggestion-btn" data-prompt="Compare this professor to the other professors on this page teaching the same course.">⚖️ Compare Same Course</button>
+        <button class="ai-suggestion-btn" data-action="compare" data-prompt="Compare this professor to other professors teaching the same course.">⚖️ Compare Same Course</button>
         <button class="ai-suggestion-btn" data-prompt="What is the overall workload, including time, reading, attendance, assignments, and exams?">📚 Overall Workload</button>
       </div>
 
@@ -248,10 +263,24 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
       const question = aiInput.value.trim();
       if (!question) return;
 
+      // If this exact question was already answered for this professor, show
+      // the saved answer instead of calling the AI again.
+      for (let index = history.length - 2; index >= 0; index -= 2) {
+        if (history[index]?.role === "user" && history[index].content === question) {
+          const savedAnswer = history[index + 1]?.content;
+          if (savedAnswer) {
+            aiResponse.style.display = "block";
+            aiResponse.textContent = savedAnswer;
+            return;
+          }
+        }
+      }
+
       aiBtn.disabled = true;
       aiBtn.textContent = "Analyzing...";
       aiResponse.style.display = "block";
       aiResponse.textContent = "🤖 Thinking...";
+      activeComparisonResponse = aiResponse;
 
       try {
         // Pass courseContext to the AI
@@ -267,6 +296,32 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
       } catch (error) {
         aiResponse.textContent = "Error. Check API Key.";
       } finally {
+        activeComparisonResponse = null;
+        aiBtn.disabled = false;
+        aiBtn.textContent = "✨ Ask AI";
+      }
+    };
+
+    const handleComparisonRequest = async () => {
+      aiBtn.disabled = true;
+      aiBtn.textContent = "Comparing...";
+      aiResponse.style.display = "block";
+      aiResponse.textContent = "🤖 Finding professors for this course...";
+      activeComparisonResponse = aiResponse;
+
+      try {
+        const answer = await runProfessorComparison(professor, courseContext);
+        aiResponse.textContent = answer;
+
+        history.push({
+          role: "user",
+          content: "Compare this professor to other professors teaching the same course."
+        });
+        history.push({ role: "assistant", content: answer });
+        if (history.length > 10) history.splice(0, 2);
+        await chrome.storage.local.set({ [storageKey]: history });
+      } finally {
+        activeComparisonResponse = null;
         aiBtn.disabled = false;
         aiBtn.textContent = "✨ Ask AI";
       }
@@ -278,7 +333,11 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
     popover.querySelectorAll(".ai-suggestion-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         aiInput.value = btn.dataset.prompt;
-        handleAIRequest();
+        if (btn.dataset.action === "compare") {
+          handleComparisonRequest();
+        } else {
+          handleAIRequest();
+        }
       });
     });
   }, 10); 

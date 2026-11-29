@@ -5,7 +5,8 @@
   "description": "Personalized professor information and review analysis.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://www.ratemyprofessors.com/*",
