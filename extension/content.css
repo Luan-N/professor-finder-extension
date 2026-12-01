@@ -179,6 +179,57 @@
 
 .professor-ai-button:disabled { background-color: #ccc; cursor: wait; }
 
+/* The history stays compact so the popover does not take over the page. */
+.professor-chat-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: #fffdf2;
+  border: 1px solid #f0df9c;
+  border-radius: 6px;
+}
+
+.professor-chat-history:empty {
+  display: none;
+}
+
+.chat-message {
+  max-width: 92%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-message-user {
+  align-self: flex-end;
+  background: #e8f1ff;
+  border: 1px solid #c8dcfa;
+}
+
+.chat-message-ai {
+  align-self: flex-start;
+  background: #f7f7f7;
+  border: 1px solid #e1e1e1;
+}
+
+.chat-message-label {
+  margin-bottom: 2px;
+  color: #6b5210;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.chat-message-text {
+  color: #333;
+}
+
 /* Scrollable AI Reply Box */
 .professor-ai-response {
   display: none;

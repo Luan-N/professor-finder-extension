@@ -195,6 +195,30 @@ function getProgressWidth(value, max) {
   return Math.max(0, Math.min(100, (number / max) * 100));
 }
 
+function renderChatHistory(historyElement, history) {
+  historyElement.replaceChildren();
+
+  for (const message of history) {
+    if (message.role !== "user" && message.role !== "assistant") continue;
+
+    const messageBubble = document.createElement("div");
+    messageBubble.className = `chat-message ${message.role === "user" ? "chat-message-user" : "chat-message-ai"}`;
+
+    const label = document.createElement("div");
+    label.className = "chat-message-label";
+    label.textContent = message.role === "user" ? "You" : "AI";
+
+    const text = document.createElement("div");
+    text.className = "chat-message-text";
+    text.textContent = message.content || "";
+
+    messageBubble.append(label, text);
+    historyElement.appendChild(messageBubble);
+  }
+
+  historyElement.scrollTop = historyElement.scrollHeight;
+}
+
 // --- MAIN POPOVER FUNCTION ---
 function createProfessorDetailsPopover(professor, courseContext = "") {
   const popover = document.createElement("div");
@@ -234,6 +258,7 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
 
       <input type="text" class="professor-ai-input" placeholder="Ask your own question..." />
       <button class="professor-ai-button">✨ Ask AI</button>
+      <div class="professor-chat-history" aria-label="Conversation history"></div>
       <div class="professor-ai-response"></div>
     </div>
   `;
@@ -242,12 +267,14 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
     const aiBtn = popover.querySelector(".professor-ai-button");
     const aiInput = popover.querySelector(".professor-ai-input");
     const aiResponse = popover.querySelector(".professor-ai-response");
+    const chatHistory = popover.querySelector(".professor-chat-history");
 
-    if (!aiBtn || !aiInput || !aiResponse) return;
+    if (!aiBtn || !aiInput || !aiResponse || !chatHistory) return;
 
     const storageKey = `chat_${professor.id}`;
     const cached = await chrome.storage.local.get(storageKey);
     let history = cached[storageKey] || [];
+    renderChatHistory(chatHistory, history);
 
     if (history.length > 0) {
       const lastUser = history.filter(m => m.role === "user").pop();
@@ -271,6 +298,7 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
           if (savedAnswer) {
             aiResponse.style.display = "block";
             aiResponse.textContent = savedAnswer;
+            renderChatHistory(chatHistory, history);
             return;
           }
         }
@@ -292,6 +320,8 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
         if (history.length > 10) history.splice(0, 2); 
         
         await chrome.storage.local.set({ [storageKey]: history });
+        renderChatHistory(chatHistory, history);
+        aiResponse.style.display = "none";
         
       } catch (error) {
         aiResponse.textContent = "Error. Check API Key.";
@@ -310,7 +340,13 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
       activeComparisonResponse = aiResponse;
 
       try {
-        const answer = await runProfessorComparison(professor, courseContext);
+        const answer = await runAIAgent(
+          professor,
+          "Compare this professor to other professors teaching the same course.",
+          history,
+          courseContext,
+          true
+        );
         aiResponse.textContent = answer;
 
         history.push({
@@ -320,6 +356,8 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
         history.push({ role: "assistant", content: answer });
         if (history.length > 10) history.splice(0, 2);
         await chrome.storage.local.set({ [storageKey]: history });
+        renderChatHistory(chatHistory, history);
+        aiResponse.style.display = "none";
       } finally {
         activeComparisonResponse = null;
         aiBtn.disabled = false;
