@@ -33,10 +33,10 @@
 
 /* Popover */
 .professor-popover {
-  position: absolute;
+  position: fixed;
   left: 0;
   top: 0;
-  z-index: 2147483647;
+  z-index: 2147483000;
   width: 380px;
   max-width: calc(100vw - 20px);
   max-height: calc(100vh - 20px);
@@ -60,9 +60,43 @@
   font-size: 15px;
 }
 
+.professor-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.professor-compare-select {
+  flex: 0 0 auto;
+  max-width: 122px;
+  padding: 4px 5px;
+  padding-right: 24px;
+  border: 1px solid #ead9a0;
+  border-radius: 5px;
+  appearance: none;
+  background-color: #fff9df;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #6b5210 50%),
+    linear-gradient(135deg, #6b5210 50%, transparent 50%);
+  background-position:
+    calc(100% - 13px) 50%,
+    calc(100% - 8px) 50%;
+  background-repeat: no-repeat;
+  background-size: 5px 5px, 5px 5px;
+  color: #6b5210;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.professor-compare-select:hover {
+  background-color: #ffe082;
+}
+
 .professor-popover-subtitle {
   color: #666;
-  margin-bottom: 8px;
+  margin-bottom: 2px;
   font-size: 12px;
 }
 
@@ -105,149 +139,51 @@
 }
 
 .professor-profile-link {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 6px;
-  background: #d4a017 !important;
-  color: #fff !important;
-  border-radius: 4px;
-  font-weight: 600;
-  font-size: 10px;
-  text-decoration: none !important;
-  vertical-align: middle;
-}
-
-/* AI Section */
-.professor-ai-section {
-  margin-top: 10px;
-  border-top: 1px solid #f0df9c;
-  padding-top: 10px;
-}
-
-/* Horizontal Scrolling Chips */
-.professor-ai-suggestions {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  gap: 6px;
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-}
-
-.professor-ai-suggestions::-webkit-scrollbar { height: 4px; }
-.professor-ai-suggestions::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-
-.ai-suggestion-btn {
-  background: #f0f4f8;
-  border: 1px solid #cbd5e1;
-  color: #334155;
-  font-size: 11px;
-  padding: 4px 8px;
-  border-radius: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.ai-suggestion-btn:hover { background: #e2e8f0; }
-
-/* Input & Button */
-.professor-ai-input {
+  display: block;
   width: 100%;
-  padding: 6px 8px;
-  border: 1px solid #ead9a0;
-  border-radius: 6px;
-  font-size: 12px;
   box-sizing: border-box;
-  margin-bottom: 6px;
-  outline: none;
-}
-
-.professor-ai-input:focus { border-color: #d4a017; }
-
-.professor-ai-button {
-  width: 100%;
-  padding: 8px;
-  background-color: #d4a017;
-  color: #fff;
-  border: none;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid #d4a017;
+  background: #fff9df !important;
+  color: #8a6812 !important;
   border-radius: 6px;
-  font-weight: bold;
-  cursor: pointer;
-  font-size: 12px;
+  font-weight: 600;
+  font-size: 13px;
+  text-align: center;
+  text-decoration: none !important;
 }
 
-.professor-ai-button:disabled { background-color: #ccc; cursor: wait; }
+.professor-profile-link:hover {
+  background: #ffe082 !important;
+}
 
-/* The history stays compact so the popover does not take over the page. */
-.professor-chat-history {
+.professor-courses {
   display: flex;
-  flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
-  padding: 8px;
-  max-height: 180px;
-  overflow-y: auto;
-  background: #fffdf2;
+  overflow-x: auto;
+  white-space: nowrap;
+  margin-top: 2px;
+  padding: 2px 0 6px;
+  scrollbar-width: thin;
+}
+
+.professor-course-label {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  background: #fff9df;
   border: 1px solid #f0df9c;
-  border-radius: 6px;
-}
-
-.professor-chat-history:empty {
-  display: none;
-}
-
-.chat-message {
-  max-width: 92%;
-  padding: 6px 8px;
-  border-radius: 7px;
-  font-size: 11px;
-  line-height: 1.35;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-message-user {
-  align-self: flex-end;
-  background: #e8f1ff;
-  border: 1px solid #c8dcfa;
-}
-
-.chat-message-ai {
-  align-self: flex-start;
-  background: #f7f7f7;
-  border: 1px solid #e1e1e1;
-}
-
-.chat-message-label {
-  margin-bottom: 2px;
-  color: #6b5210;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.chat-message-text {
-  color: #333;
-}
-
-/* Scrollable AI Reply Box */
-.professor-ai-response {
-  display: none;
-  margin-top: 8px;
-  padding: 10px;
-  background-color: #f9f9f9;
-  border-left: 3px solid #d4a017;
-  border-radius: 4px;
+  border-radius: 999px;
+  color: #6f5711;
   font-size: 12px;
-  line-height: 1.4;
-  color: #333;
-  white-space: pre-wrap;
-  max-height: 150px;
-  overflow-y: auto;
+  font-weight: 600;
 }
 
-.professor-ai-response::-webkit-scrollbar { width: 6px; }
-.professor-ai-response::-webkit-scrollbar-thumb { background: #d4a017; border-radius: 4px; }
+.professor-courses-empty {
+  color: #777;
+  font-size: 12px;
+  font-style: italic;
+}
 
 .professor-choice {
   display: block;

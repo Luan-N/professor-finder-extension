@@ -2,44 +2,67 @@
 <html>
   <head>
     <meta charset="UTF-8">
-    <title>Professor Match Popup</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Professor Match</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <div id="current-school-info"></div>
-  
-    <button id="changeSchoolButton">Change School</button>
-  
-    <hr style="margin: 15px 0; border: 0; border-top: 1px solid #ccc;">
-
-    <div id="whitelist-section">
-      <h3 style="font-size: 14px; margin-bottom: 5px;">Site Permissions</h3>
-      <p id="site-status" style="font-size: 12px; color: #666; margin-bottom: 10px;"></p>
-    
-      <!-- One-click button -->
-      <button id="allowCurrentSiteButton" style="background-color: #4CAF50; color: white; width: 100%; margin-bottom: 10px;">
-        Enable on this site
-      </button>
-
-      <!-- Manual input -->
-      <div style="display: flex; gap: 5px; margin-bottom: 10px;">
-        <input id="manualDomainInput" type="text" placeholder="example.com" style="flex-grow: 1; padding: 5px;">
-        <button id="addDomainButton" style="padding: 5px 10px;">Add</button>
+    <header class="popup-header">
+      <div>
+        <div class="popup-eyebrow">PROFESSOR MATCH</div>
+        <h1>Settings</h1>
       </div>
+    </header>
 
-      <ul id="domainList" style="padding-left: 20px; font-size: 12px; max-height: 100px; overflow-y: auto;"></ul>
-    </div>
-        <!-- AI API Key -->
-    <div id="ai-settings-section" style="margin-top: 15px; border-top: 1px solid #ccc; padding-top: 10px;">
-      <h3 style="font-size: 14px; margin-bottom: 5px;">AI Settings</h3>
-      <p style="font-size: 11px; color: #666; margin-bottom: 5px;">Enter your OpenRouter API Key to enable AI features.</p>
-      
-      <input id="apiKeyInput" type="password" placeholder="sk-or-v1-..." style="width: 100%; padding: 5px; margin-bottom: 5px; box-sizing: border-box;">
-      <button id="saveApiKeyButton" style="width: 100%; padding: 5px;">Save API Key</button>
-      
-      <p id="apiKeyStatus" style="font-size: 11px; color: green; margin-top: 5px; min-height: 14px;"></p>
-    </div>
+    <main class="popup-content">
+      <section class="popup-card school-card">
+        <div class="section-heading">
+          <div>
+            <h2>School</h2>
+            <p id="current-school-info" class="school-info"></p>
+          </div>
+          <button id="changeSchoolButton" class="button button-secondary button-small">Change</button>
+        </div>
+      </section>
+
+      <section class="popup-card" id="whitelist-section">
+        <div class="section-heading stacked-heading">
+          <h2>Site permissions</h2>
+          <p id="site-status" class="muted-text"></p>
+        </div>
+
+        <button id="allowCurrentSiteButton" class="button button-success">Enable on this site</button>
+
+        <div class="domain-form">
+          <input id="manualDomainInput" type="text" placeholder="example.com" aria-label="Website domain">
+          <button id="addDomainButton" class="button button-secondary">Add</button>
+        </div>
+
+        <ul id="domainList" class="domain-list"></ul>
+      </section>
+
+      <section class="popup-card" id="ai-settings-section">
+        <div class="section-heading stacked-heading">
+          <h2>AI providers</h2>
+          <p class="muted-text">Choose a model in the assistant and save its key here.</p>
+        </div>
+
+        <div class="key-group">
+          <label for="apiKeyInput">OpenRouter API key</label>
+          <input id="apiKeyInput" type="password" placeholder="sk-or-v1-..." autocomplete="off">
+          <button id="saveApiKeyButton" class="button button-primary">Save OpenRouter key</button>
+          <p id="apiKeyStatus" class="status-text" aria-live="polite"></p>
+        </div>
+
+        <div class="key-group">
+          <label for="geminiApiKeyInput">Gemini API key</label>
+          <input id="geminiApiKeyInput" type="password" placeholder="AIza..." autocomplete="off">
+          <button id="saveGeminiApiKeyButton" class="button button-primary">Save Gemini key</button>
+          <p id="geminiApiKeyStatus" class="status-text" aria-live="polite"></p>
+        </div>
+      </section>
+    </main>
 
     <script src="popup.js"></script>
-</body>
+  </body>
 </html>

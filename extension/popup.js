@@ -14,6 +14,9 @@ let currentHostname = "";
 const apiKeyInput = document.getElementById("apiKeyInput");
 const saveApiKeyButton = document.getElementById("saveApiKeyButton");
 const apiKeyStatus = document.getElementById("apiKeyStatus");
+const geminiApiKeyInput = document.getElementById("geminiApiKeyInput");
+const saveGeminiApiKeyButton = document.getElementById("saveGeminiApiKeyButton");
+const geminiApiKeyStatus = document.getElementById("geminiApiKeyStatus");
 
 /**
  * Updates the current school display based on stored data
@@ -106,9 +109,12 @@ async function renderDomains() {
 // AI API Key part
 // Load the saved key when the popup opens
 async function loadApiKey() {
-  const { apiKey } = await chrome.storage.local.get("apiKey");
+  const { apiKey, geminiApiKey } = await chrome.storage.local.get(["apiKey", "geminiApiKey"]);
   if (apiKey) {
     apiKeyInput.value = apiKey;
+  }
+  if (geminiApiKey) {
+    geminiApiKeyInput.value = geminiApiKey;
   }
 }
 
@@ -140,6 +146,25 @@ saveApiKeyButton.addEventListener("click", async () => {
     apiKeyStatus.textContent = "";
   }, 3000);
 }); // AI API Key part end
+
+// Save the Gemini key separately so it does not overwrite the OpenRouter key.
+saveGeminiApiKeyButton.addEventListener("click", async () => {
+  const key = geminiApiKeyInput.value.trim();
+
+  if (!key) {
+    geminiApiKeyStatus.style.color = "red";
+    geminiApiKeyStatus.textContent = "Please enter a Gemini API key.";
+    return;
+  }
+
+  await chrome.storage.local.set({ geminiApiKey: key });
+  geminiApiKeyStatus.style.color = "green";
+  geminiApiKeyStatus.textContent = "Gemini key saved successfully!";
+
+  setTimeout(() => {
+    geminiApiKeyStatus.textContent = "";
+  }, 3000);
+});
 
 async function checkCurrentTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

@@ -25,11 +25,12 @@
         "<all_urls>"
       ],
       "js": [
-        "ai.js",
+        "ai-sidebar.js",
         "content.js"
       ],
       "css": [
-        "content.css"
+        "content.css",
+        "ai-sidebar.css"
       ],
       "run_at": "document_idle",
       "all_frames": true

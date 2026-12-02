@@ -1,21 +1,3 @@
-// Keep track of all professors found on the current page
-let pageProfessors = []; 
-let activeComparisonResponse = null;
-
-chrome.runtime.onMessage.addListener((request) => {
-  if (request.action !== "COMPARISON_PROGRESS" || !activeComparisonResponse?.isConnected) {
-    return;
-  }
-
-  if (request.fromCache) {
-    activeComparisonResponse.textContent = "🤖 Using saved comparison data...";
-    return;
-  }
-
-  activeComparisonResponse.textContent =
-    `🤖 Checking professors ${request.current} of ${request.total}...`;
-});
-
 // Content script: scans web pages for professor names from saved storage and marks them
 console.log("Professor Match content.js started");
 const MARKER_CLASS = "professor-match-marker";
@@ -34,6 +16,34 @@ async function getSavedProfessors() {
   const result = await chrome.storage.local.get("professors");
   return result.professors || [];
 }
+
+// Tool bridge for page context. The background worker requests this only when
+// the user's question depends on text visible on the current webpage.
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action !== "GET_CURRENT_PAGE_TEXT") return;
+
+  try {
+    const pageClone = document.body.cloneNode(true);
+    pageClone.querySelectorAll("#professor-match-ai-sidebar, .professor-popover, script, style, noscript")
+      .forEach((element) => element.remove());
+
+    const text = (pageClone.innerText || pageClone.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 24000);
+
+    sendResponse({
+      success: true,
+      title: document.title,
+      url: window.location.href,
+      text
+    });
+  } catch (error) {
+    sendResponse({ success: false, error: error.message });
+  }
+
+  return true;
+});
 
 function buildProfessorMatchers(professors) {
   const matchersByPattern = new Map();
@@ -105,17 +115,6 @@ function markTextNode(textNode, professorMatchers) {
         markerButton.dataset.professorId = matchedProfessorList[0].id || "";
       }
       
-      // Extract the surrounding text to find the course name (e.g., "Computer Science-22A")
-      const contextElement = textNode.parentElement.closest('div, td, li, tr');
-      const courseContext = contextElement ? contextElement.innerText.replace(/\n/g, ' ').trim() : "";
-      
-      // Save professors and their course context to the global array
-      matchedProfessorList.forEach(p => {
-        if (!pageProfessors.find(existing => existing.id === p.id)) {
-          pageProfessors.push({ ...p, courseContext });
-        }
-      });
-
       markerButton.title = `Professor: ${matchedText}`;
       markerButton.addEventListener("click", (event) => {
         event.preventDefault();
@@ -133,12 +132,10 @@ function markTextNode(textNode, professorMatchers) {
           existingPopover.remove();
           markerButton._professorPopover = null;
         } else {
-          // Pass the markerButton and courseContext so the popover can position itself and tell the AI the course
           const popover = createProfessorPopover(
             matchedProfessorList,
             (professor) => { markerButton.dataset.professorId = professor.id || ""; },
-            markerButton,
-            courseContext
+            markerButton
           );
           document.body.appendChild(popover);
           positionProfessorPopover(popover, markerButton);
@@ -195,49 +192,98 @@ function getProgressWidth(value, max) {
   return Math.max(0, Math.min(100, (number / max) * 100));
 }
 
-function renderChatHistory(historyElement, history) {
-  historyElement.replaceChildren();
+// Build the read-only metadata card used for the selected comparison professor.
+// Action controls are intentionally excluded so this card stays a mirror of
+// the basic profile data only.
+function createComparisonPopover(primaryPopover, professor) {
+  const comparison = document.createElement("div");
+  comparison.className = "professor-popover professor-comparison-popover";
+  comparison.setAttribute("role", "dialog");
 
-  for (const message of history) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
+  const courses = Array.isArray(professor.courses) ? professor.courses : [];
+  const coursesHtml = courses.length
+    ? courses.map((course) => `<span class="professor-course-label">${escapeHtml(course)}</span>`).join("")
+    : `<span class="professor-courses-empty">No course data available</span>`;
+  const profileLinkHtml = professor.legacyId
+    ? `<a class="professor-profile-link" href="https://www.ratemyprofessors.com/professor/${encodeURIComponent(professor.legacyId)}" target="_blank" rel="noopener noreferrer">View Full Profile ↗</a>`
+    : "";
 
-    const messageBubble = document.createElement("div");
-    messageBubble.className = `chat-message ${message.role === "user" ? "chat-message-user" : "chat-message-ai"}`;
+  comparison.innerHTML = `
+    <div class="professor-popover-header">
+      <strong>${escapeHtml(professor.firstName || "")} ${escapeHtml(professor.lastName || "")}</strong>
+    </div>
+    <div class="professor-popover-subtitle">${escapeHtml(professor.department || "")}</div>
+    <div class="professor-courses" aria-label="Courses taught">${coursesHtml}</div>
+    <div class="professor-stat-box">
+      <div class="professor-stat-row"><span>Rating</span><span>${escapeHtml(professor.avgRating ?? "N/A")}</span></div>
+      <div class="professor-progress-track"><div class="professor-progress-bar" style="width: ${getProgressWidth(professor.avgRating, 5)}%"></div></div>
+    </div>
+    <div class="professor-stat-box">
+      <div class="professor-stat-row"><span>Difficulty</span><span>${escapeHtml(professor.avgDifficulty ?? "N/A")}</span></div>
+      <div class="professor-progress-track"><div class="professor-progress-bar" style="width: ${getProgressWidth(professor.avgDifficulty, 5)}%"></div></div>
+    </div>
+    ${profileLinkHtml}
+  `;
 
-    const label = document.createElement("div");
-    label.className = "chat-message-label";
-    label.textContent = message.role === "user" ? "You" : "AI";
+  document.body.appendChild(comparison);
+  positionComparisonPopover(primaryPopover, comparison);
+  return comparison;
+}
 
-    const text = document.createElement("div");
-    text.className = "chat-message-text";
-    text.textContent = message.content || "";
+// Place the comparison card beside the original card, switching sides when
+// there is not enough room on the right edge of the viewport.
+function positionComparisonPopover(primaryPopover, comparison) {
+  const padding = 8;
+  const gap = 10;
+  const primaryRect = primaryPopover.getBoundingClientRect();
+  const comparisonRect = comparison.getBoundingClientRect();
+  const width = comparisonRect.width;
 
-    messageBubble.append(label, text);
-    historyElement.appendChild(messageBubble);
+  let left = primaryRect.right + gap;
+  if (left + width > window.innerWidth - padding) {
+    left = primaryRect.left - width - gap;
   }
+  left = Math.max(padding, Math.min(left, window.innerWidth - width - padding));
 
-  historyElement.scrollTop = historyElement.scrollHeight;
+  const height = comparisonRect.height;
+  let top = primaryRect.top;
+  top = Math.max(padding, Math.min(top, window.innerHeight - height - padding));
+
+  comparison.style.left = `${left}px`;
+  comparison.style.top = `${top}px`;
 }
 
 // --- MAIN POPOVER FUNCTION ---
-function createProfessorDetailsPopover(professor, courseContext = "") {
+function createProfessorDetailsPopover(professor) {
   const popover = document.createElement("div");
   popover.className = "professor-popover";
   popover.setAttribute("role", "dialog");
   
   const ratingWidth = getProgressWidth(professor.avgRating, 5);
   const difficultyWidth = getProgressWidth(professor.avgDifficulty, 5);
+  // Courses are already normalized during onboarding, so rendering is just a
+  // compact row of safe text labels.
+  const courses = Array.isArray(professor.courses) ? professor.courses : [];
+  const coursesHtml = courses.length
+    ? courses.map((course) => `<span class="professor-course-label">${escapeHtml(course)}</span>`).join("")
+    : `<span class="professor-courses-empty">No course data available</span>`;
 
   const profileLinkHtml = professor.legacyId 
-    ? `<a class="professor-profile-link" href="https://www.ratemyprofessors.com/professor/${encodeURIComponent(professor.legacyId)}" target="_blank">Profile ↗</a>` 
+    ? `<a class="professor-profile-link" href="https://www.ratemyprofessors.com/professor/${encodeURIComponent(professor.legacyId)}" target="_blank" rel="noopener noreferrer">View Full Profile ↗</a>`
     : '';
 
   popover.innerHTML = `
-    <div>
+    <div class="professor-popover-header">
       <strong>${escapeHtml(professor.firstName || "")} ${escapeHtml(professor.lastName || "")}</strong>
-      ${profileLinkHtml}
+      <select class="professor-compare-select" aria-label="Compare with another professor">
+        <option value="">Compare</option>
+      </select>
     </div>
     <div class="professor-popover-subtitle">${escapeHtml(professor.department || "")}</div>
+
+    <div class="professor-courses" aria-label="Courses taught">
+      ${coursesHtml}
+    </div>
 
     <div class="professor-stat-box">
       <div class="professor-stat-row"><span>Rating</span><span>${escapeHtml(professor.avgRating ?? "N/A")}</span></div>
@@ -247,147 +293,92 @@ function createProfessorDetailsPopover(professor, courseContext = "") {
       <div class="professor-stat-row"><span>Difficulty</span><span>${escapeHtml(professor.avgDifficulty ?? "N/A")}</span></div>
       <div class="professor-progress-track"><div class="professor-progress-bar" style="width: ${difficultyWidth}%"></div></div>
     </div>
-    
-    <div class="professor-ai-section">
-      <div class="professor-ai-suggestions">
-        <button class="ai-suggestion-btn" data-prompt="Why did this professor get their specific rating?">🤔 Explain Rating</button>
-        <button class="ai-suggestion-btn" data-prompt="What do students specifically say about exams, quizzes, homework, projects, and grading?">📝 Exams & Assignments</button>
-        <button class="ai-suggestion-btn" data-action="compare" data-prompt="Compare this professor to other professors teaching the same course.">⚖️ Compare Same Course</button>
-        <button class="ai-suggestion-btn" data-prompt="What is the overall workload, including time, reading, attendance, assignments, and exams?">📚 Overall Workload</button>
-      </div>
 
-      <input type="text" class="professor-ai-input" placeholder="Ask your own question..." />
-      <button class="professor-ai-button">✨ Ask AI</button>
-      <div class="professor-chat-history" aria-label="Conversation history"></div>
-      <div class="professor-ai-response"></div>
-    </div>
+    ${profileLinkHtml}
   `;
 
-  setTimeout(async () => {
-    const aiBtn = popover.querySelector(".professor-ai-button");
-    const aiInput = popover.querySelector(".professor-ai-input");
-    const aiResponse = popover.querySelector(".professor-ai-response");
-    const chatHistory = popover.querySelector(".professor-chat-history");
+  const compareSelect = popover.querySelector(".professor-compare-select");
+  let matchingProfessors = [];
+  let matchesLoaded = false;
+  let matchesLoading = false;
 
-    if (!aiBtn || !aiInput || !aiResponse || !chatHistory) return;
+  // Populate the native select only when the user opens it. Matching uses
+  // stored course arrays, so this stays local and avoids review/API requests.
+  const loadMatchingProfessors = async () => {
+    if (matchesLoaded || matchesLoading) return;
+    matchesLoading = true;
+    compareSelect.disabled = true;
+    compareSelect.options[0].textContent = "Loading...";
 
-    const storageKey = `chat_${professor.id}`;
-    const cached = await chrome.storage.local.get(storageKey);
-    let history = cached[storageKey] || [];
-    renderChatHistory(chatHistory, history);
+    try {
+      const stored = await chrome.storage.local.get("professors");
+      const allProfessors = Array.isArray(stored.professors) ? stored.professors : [];
+      const professorCourses = new Set(courses);
+      matchingProfessors = allProfessors
+        .filter((candidate) => String(candidate.id) !== String(professor.id))
+        .map((candidate) => ({
+          candidate,
+          matchingCourses: (Array.isArray(candidate.courses) ? candidate.courses : [])
+            .filter((course) => professorCourses.has(course))
+        }))
+        .filter(({ matchingCourses }) => matchingCourses.length > 0)
+        .sort((a, b) => `${a.candidate.lastName || ""} ${a.candidate.firstName || ""}`
+          .localeCompare(`${b.candidate.lastName || ""} ${b.candidate.firstName || ""}`));
 
-    if (history.length > 0) {
-      const lastUser = history.filter(m => m.role === "user").pop();
-      const lastAI = history.filter(m => m.role === "assistant").pop();
-      if (lastUser) aiInput.value = lastUser.content;
-      if (lastAI) {
-        aiResponse.textContent = lastAI.content;
-        aiResponse.style.display = "block";
+      for (const { candidate, matchingCourses } of matchingProfessors) {
+        const option = document.createElement("option");
+        option.value = String(candidate.id || "");
+        option.textContent = `${candidate.firstName || ""} ${candidate.lastName || ""} (${matchingCourses.join(", ")})`.trim();
+        compareSelect.appendChild(option);
       }
+
+      compareSelect.options[0].textContent = matchingProfessors.length
+        ? "Compare"
+        : "No matches";
+      matchesLoaded = true;
+    } catch (error) {
+      compareSelect.options[0].textContent = "Could not load";
+    } finally {
+      matchesLoading = false;
+      compareSelect.disabled = false;
     }
+  };
 
-    const handleAIRequest = async () => {
-      const question = aiInput.value.trim();
-      if (!question) return;
+  compareSelect.addEventListener("change", () => {
+    const selectedMatch = matchingProfessors.find(
+      ({ candidate }) => String(candidate.id || "") === compareSelect.value
+    );
+    if (!selectedMatch) return;
+    const { candidate: selectedProfessor } = selectedMatch;
 
-      // If this exact question was already answered for this professor, show
-      // the saved answer instead of calling the AI again.
-      for (let index = history.length - 2; index >= 0; index -= 2) {
-        if (history[index]?.role === "user" && history[index].content === question) {
-          const savedAnswer = history[index + 1]?.content;
-          if (savedAnswer) {
-            aiResponse.style.display = "block";
-            aiResponse.textContent = savedAnswer;
-            renderChatHistory(chatHistory, history);
-            return;
-          }
-        }
-      }
+    document.querySelectorAll(".professor-comparison-popover").forEach((card) => card.remove());
+    createComparisonPopover(popover, selectedProfessor);
+    window.professorSidebar?.setComparisonContext?.(professor, selectedProfessor);
 
-      aiBtn.disabled = true;
-      aiBtn.textContent = "Analyzing...";
-      aiResponse.style.display = "block";
-      aiResponse.textContent = "🤖 Thinking...";
-      activeComparisonResponse = aiResponse;
+    // Keep the selection available to any future comparison/AI action.
+    popover.dispatchEvent(new CustomEvent("professor-compare-selected", {
+      bubbles: true,
+      detail: { professor, selectedProfessor }
+    }));
+  });
 
-      try {
-        // Pass courseContext to the AI
-        const answer = await runAIAgent(professor, question, history, courseContext);
-        aiResponse.textContent = answer;
-        
-        history.push({ role: "user", content: question });
-        history.push({ role: "assistant", content: answer });
-        if (history.length > 10) history.splice(0, 2); 
-        
-        await chrome.storage.local.set({ [storageKey]: history });
-        renderChatHistory(chatHistory, history);
-        aiResponse.style.display = "none";
-        
-      } catch (error) {
-        aiResponse.textContent = "Error. Check API Key.";
-      } finally {
-        activeComparisonResponse = null;
-        aiBtn.disabled = false;
-        aiBtn.textContent = "✨ Ask AI";
-      }
-    };
+  // Preload matching professors while the popover is opening so the select is
+  // ready immediately when the user wants to compare.
+  loadMatchingProfessors();
 
-    const handleComparisonRequest = async () => {
-      aiBtn.disabled = true;
-      aiBtn.textContent = "Comparing...";
-      aiResponse.style.display = "block";
-      aiResponse.textContent = "🤖 Finding professors for this course...";
-      activeComparisonResponse = aiResponse;
-
-      try {
-        const answer = await runAIAgent(
-          professor,
-          "Compare this professor to other professors teaching the same course.",
-          history,
-          courseContext,
-          true
-        );
-        aiResponse.textContent = answer;
-
-        history.push({
-          role: "user",
-          content: "Compare this professor to other professors teaching the same course."
-        });
-        history.push({ role: "assistant", content: answer });
-        if (history.length > 10) history.splice(0, 2);
-        await chrome.storage.local.set({ [storageKey]: history });
-        renderChatHistory(chatHistory, history);
-        aiResponse.style.display = "none";
-      } finally {
-        activeComparisonResponse = null;
-        aiBtn.disabled = false;
-        aiBtn.textContent = "✨ Ask AI";
-      }
-    };
-
-    aiBtn.addEventListener("click", handleAIRequest);
-    aiInput.addEventListener("keypress", (e) => { if (e.key === "Enter") handleAIRequest(); });
-
-    popover.querySelectorAll(".ai-suggestion-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        aiInput.value = btn.dataset.prompt;
-        if (btn.dataset.action === "compare") {
-          handleComparisonRequest();
-        } else {
-          handleAIRequest();
-        }
-      });
-    });
-  }, 10); 
+  const sidebarTrigger = window.professorSidebar?.createTrigger?.(professor);
+  if (sidebarTrigger) {
+    popover.appendChild(sidebarTrigger);
+  }
 
   return popover;
 }
 
 // --- CHOOSER POPOVER (Multiple Matches) ---
-function createProfessorPopover(professors, onSelect, marker, courseContext = "") {
+function createProfessorPopover(professors, onSelect, marker) {
   if (professors.length === 1) {
     onSelect?.(professors[0]);
-    return createProfessorDetailsPopover(professors[0], courseContext);
+    return createProfessorDetailsPopover(professors[0]);
   }
 
   const popover = document.createElement("div");
@@ -414,7 +405,7 @@ function createProfessorPopover(professors, onSelect, marker, courseContext = ""
     choice.addEventListener("click", (event) => {
       event.stopPropagation();
       onSelect?.(professor);
-      const newPopover = createProfessorDetailsPopover(professor, courseContext);
+      const newPopover = createProfessorDetailsPopover(professor);
       popover.replaceWith(newPopover);
       // Re-position the new popover relative to the marker button!
       if (marker) positionProfessorPopover(newPopover, marker);
@@ -427,26 +418,26 @@ function createProfessorPopover(professors, onSelect, marker, courseContext = ""
 
 function positionProfessorPopover(popover, marker) {
   const padding = 8;
-  const gap = 8;
   const markerRect = marker.getBoundingClientRect();
-  const scrollX = window.scrollX || window.pageXOffset;
-  const scrollY = window.scrollY || window.pageYOffset;
 
   popover.style.visibility = "hidden";
   const popoverRect = popover.getBoundingClientRect();
   const width = popoverRect.width;
   const height = popoverRect.height;
 
-  let left = markerRect.left + scrollX;
-  left = Math.min(left, window.innerWidth + scrollX - width - padding);
-  left = Math.max(left, scrollX + padding);
+  // The popover is fixed, so use viewport coordinates directly. Adding page
+  // scroll offsets here would move it away from the clicked marker on pages
+  // with their own scrolling/layout containers.
+  let left = markerRect.left;
+  left = Math.min(left, window.innerWidth - width - padding);
+  left = Math.max(left, padding);
 
-  let top = markerRect.top + scrollY - height - gap;
-  if (top < scrollY + padding) {
-    top = markerRect.bottom + scrollY + gap;
-  }
-  top = Math.min(top, window.innerHeight + scrollY - height - padding);
-  top = Math.max(top, scrollY + padding);
+  // Center the popover on the clicked row so it stays visually connected to
+  // the professor, then keep it inside the current viewport when possible.
+  let top = markerRect.top + (markerRect.height / 2) - (height / 2);
+  const viewportTop = padding;
+  const viewportBottom = window.innerHeight - height - padding;
+  top = Math.max(viewportTop, Math.min(top, viewportBottom));
 
   popover.style.left = `${left}px`;
   popover.style.top = `${top}px`;
@@ -460,7 +451,9 @@ function markProfessorsOnPage(professorMatchers) {
     {
       acceptNode(node) {
         if (!node.textContent || !node.textContent.trim()) return NodeFilter.FILTER_REJECT;
-        if (node.parentElement?.closest("script, style, .professor-popover")) return NodeFilter.FILTER_REJECT;
+        if (node.parentElement?.closest("script, style, .professor-popover, #professor-match-ai-sidebar")) {
+          return NodeFilter.FILTER_REJECT;
+        }
         if (isAlreadyMarked(node)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
@@ -500,8 +493,6 @@ async function scanPageForProfessors() {
       matcher.pattern.test(comparableBodyText)
     );
 
-    pageProfessors = []; // Clear global array before populating
-
     if (potentialMatches.length === 0) return; 
 
     const matches = markProfessorsOnPage(potentialMatches);
@@ -518,11 +509,17 @@ let scanTimer = null;
 
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
-  if (event.target.closest(`.${MARKER_CLASS}`) || event.target.closest(".professor-popover")) {
+  if (event.target.closest(`.${MARKER_CLASS}`) ||
+      event.target.closest(".professor-popover") ||
+      event.target.closest(".professor-comparison-popover") ||
+      event.target.closest("#professor-match-ai-sidebar")) {
     return;
   }
 
   document.querySelectorAll(".professor-popover").forEach((popover) => {
+    popover.remove();
+  });
+  document.querySelectorAll(".professor-comparison-popover").forEach((popover) => {
     popover.remove();
   });
 });
@@ -537,7 +534,24 @@ function scheduleScan() {
 
 const pageObserver = new MutationObserver((mutations) => {
   if (isScanning) return;
-  const pageChanged = mutations.some((mutation) => mutation.type === "childList" || mutation.type === "characterData");
+  const pageChanged = mutations.some((mutation) => {
+    if (mutation.type !== "childList" && mutation.type !== "characterData") return false;
+
+    const target = mutation.target instanceof Element
+      ? mutation.target
+      : mutation.target.parentElement;
+    if (target?.closest("#professor-match-ai-sidebar")) return false;
+
+    if (mutation.type === "childList") {
+      return Array.from(mutation.addedNodes).some((node) => {
+        if (!(node instanceof Element)) return true;
+        return !node.closest("#professor-match-ai-sidebar") &&
+          !node.querySelector("#professor-match-ai-sidebar");
+      });
+    }
+
+    return true;
+  });
   if (pageChanged) scheduleScan();
 });
 

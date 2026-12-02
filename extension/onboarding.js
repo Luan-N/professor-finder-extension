@@ -56,6 +56,8 @@ function renderResults(schools) {
  * @param {string} searchText - The text to search for schools
  * @returns {Promise<Array>} - Array of school objects matching the search
  */
+// Search schools during onboarding and return only the school metadata needed
+// to select a school and start the professor download.
 async function fetchSchoolsFromGraphQL(searchText) {
   // Return empty array for empty search text
   if (!searchText || searchText.trim() === "") {
@@ -73,7 +75,6 @@ async function fetchSchoolsFromGraphQL(searchText) {
         query: `
           query NewSearchSchoolsQuery(
             $query: SchoolSearchQuery
-            $includeCompare: Boolean!
           ) {
             newSearch {
               schools(query: $query) {
@@ -89,26 +90,6 @@ async function fetchSchoolsFromGraphQL(searchText) {
                       id
                       name
                     }
-                    name @include(if: $includeCompare)
-                    city @include(if: $includeCompare)
-                    state @include(if: $includeCompare)
-                    country @include(if: $includeCompare)
-                    numRatings @include(if: $includeCompare)
-                    avgRatingRounded @include(if: $includeCompare)
-                    legacyId @include(if: $includeCompare)
-                    summary @include(if: $includeCompare) {
-                      campusCondition
-                      campusLocation
-                      careerOpportunities
-                      clubAndEventActivities
-                      foodQuality
-                      internetSpeed
-                      libraryCondition
-                      schoolReputation
-                      schoolSafety
-                      schoolSatisfaction
-                      socialActivities
-                    }
                   }
                 }
                 pageInfo {
@@ -120,8 +101,7 @@ async function fetchSchoolsFromGraphQL(searchText) {
           }
         `,
         variables: {
-          query: { text: searchText.trim() },
-          includeCompare: false
+          query: { text: searchText.trim() }
         }
       })
     });
@@ -149,6 +129,8 @@ async function fetchSchoolsFromGraphQL(searchText) {
  * GraphQL query for fetching all teachers/professors for a given school
  * Uses pagination via $first (page size) and $after (cursor)
  */
+// Load professor metadata plus courseCodes so each stored professor carries
+// their own normalized course list.
 const ALL_TEACHERS_QUERY = `
   query AllSchoolTeachers(
     $query: TeacherSearchQuery!
@@ -172,6 +154,9 @@ const ALL_TEACHERS_QUERY = `
             avgDifficulty
             numRatings
             wouldTakeAgainPercent
+            courseCodes {
+              courseName
+            }
           }
         }
         pageInfo {
@@ -183,12 +168,38 @@ const ALL_TEACHERS_QUERY = `
   }
 `;
 
+// Convert variants such as "CS 144" and "cs-144" into one lookup-friendly key.
+function normalizeCourseName(value) {
+  return String(value || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+// Preserve the professor metadata while replacing the raw GraphQL course
+// objects with a deduplicated string array.
+function addNormalizedCourses(professor) {
+  const { courseCodes, ...metadata } = professor;
+
+  return {
+    ...metadata,
+    courses: [
+      ...new Set(
+        (courseCodes || [])
+          .map((course) => normalizeCourseName(course.courseName))
+          .filter(Boolean)
+      )
+    ]
+  };
+}
+
 /**
  * Fetches all professors for a given school by paginating through the RateMyProfessors GraphQL API.
  * Continues fetching pages until there are no more results (hasNextPage is false).
  * @param {string} schoolId - The RateMyProfessors school ID to fetch professors for
  * @returns {Promise<Array>} Array of professor node objects containing id, name, ratings, etc.
  */
+// Download all pages of teachers for the selected school and normalize courses
+// before saving the result to chrome.storage.local.
 async function fetchAllProfessors(schoolId) {
   const allProfessors = [];
   let after = null;
@@ -224,7 +235,7 @@ async function fetchAllProfessors(schoolId) {
     if (!teachers) throw new Error("Unexpected response structure when fetching professors.");
 
     allProfessors.push(
-      ...teachers.edges.map((edge) => edge.node)
+      ...teachers.edges.map((edge) => addNormalizedCourses(edge.node))
     );
 
     console.log(`Loaded ${allProfessors.length} professors`);
@@ -261,7 +272,8 @@ async function searchSchools() {
     return;
   }
 
-  searchStatus.textContent = "Searching...";
+  searchStatus.classList.add("is-loading");
+  searchStatus.textContent = "Searching schools...";
 
   try {
     // Use the reusable GraphQL fetch function
@@ -274,11 +286,13 @@ async function searchSchools() {
 
     // Render results and update status
     renderResults(schools);
+    searchStatus.classList.remove("is-loading");
     searchStatus.textContent = schools.length
       ? "Select your school from the results."
       : "No schools found.";
   } catch (error) {
     resultsList.replaceChildren();
+    searchStatus.classList.remove("is-loading");
     searchStatus.textContent = error.message;
   }
 }
@@ -286,12 +300,14 @@ async function searchSchools() {
 // Event listener for school input with debouncing (1 second delay)
 schoolInput.addEventListener("input", () => {
   clearSearchTimer();
+  searchStatus.classList.remove("is-loading");
   const text = schoolInput.value.trim();
   selectedSchool = null;
   continueButton.disabled = true;
 
   if (!text) {
     resultsList.replaceChildren();
+    searchStatus.classList.remove("is-loading");
     searchStatus.textContent = "";
     return;
   }
@@ -313,16 +329,18 @@ continueButton.addEventListener("click", async () => {
     return;
   }
 
+  continueButton.disabled = true;
+  continueButton.classList.add("is-loading");
+  continueButton.textContent = "Loading professors...";
+  searchStatus.classList.remove("is-loading");
+  searchStatus.textContent = "Saving school and loading professor data...";
+
   await chrome.storage.local.set({
     schoolId: selectedSchool.id,
     schoolLegacyId: selectedSchool.legacyId,
     schoolName: selectedSchool.name,
     schoolCity: selectedSchool.city,
     schoolState: selectedSchool.state,
-    // A new school needs a fresh course index. Old review caches can remain
-    // available, but they will not be used for this school's comparisons.
-    courseIndex: {},
-    courseIndexProfessorIds: []
   });
 
   // Load and store all professors for the selected school directly (no background messaging)
@@ -336,10 +354,13 @@ continueButton.addEventListener("click", async () => {
     });
 
     console.log("Professors loaded and saved:", allProfessors.length);
-    searchStatus.textContent = `Setup complete! Loaded ${allProfessors.length} professors.`;
   } catch (error) {
     console.error("Failed to load professors:", error.message);
-    searchStatus.textContent = `Setup complete! (Professor loading failed: ${error.message})`;
+    searchStatus.textContent = `Could not load professors: ${error.message}`;
+    continueButton.disabled = false;
+    continueButton.classList.remove("is-loading");
+    continueButton.textContent = "Try again";
+    return;
   }
 
   clearSearchTimer();
