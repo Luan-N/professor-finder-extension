@@ -365,7 +365,8 @@ async function openAISidebar(professor) {
       promptButton.type = "button";
       promptButton.className = "professor-ai-prompt";
       promptButton.textContent = prompt;
-      promptButton.addEventListener("click", () => {
+      promptButton.addEventListener("click", (event) => {
+        event.stopPropagation();
         input.value = prompt;
         askAI();
       });
