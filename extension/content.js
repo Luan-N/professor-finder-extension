@@ -2,6 +2,16 @@
 console.log("Professor Match content.js started");
 const MARKER_CLASS = "professor-match-marker";
 
+// Remove a popover and notify the sidebar only when the primary popover goes
+// away. Comparison cards do not own the assistant lifecycle.
+function removeProfessorPopover(popover) {
+  if (!popover) return;
+  if (!popover.classList.contains("professor-comparison-popover")) {
+    window.professorSidebar?.handlePrimaryPopoverRemoved?.();
+  }
+  popover.remove();
+}
+
 async function isAllowedSite() {
   const hostname = window.location.hostname.toLowerCase();
   if (hostname.endsWith(".edu")) return true;
@@ -125,11 +135,11 @@ function markTextNode(textNode, professorMatchers) {
           : null;
           
         document.querySelectorAll(".professor-popover").forEach((popover) => {
-          if (popover !== existingPopover) popover.remove();
+          if (popover !== existingPopover) removeProfessorPopover(popover);
         });
         
         if (existingPopover) {
-          existingPopover.remove();
+          removeProfessorPopover(existingPopover);
           markerButton._professorPopover = null;
         } else {
           const popover = createProfessorPopover(
@@ -345,6 +355,12 @@ function createProfessorDetailsPopover(professor) {
   };
 
   compareSelect.addEventListener("change", () => {
+    if (!compareSelect.value) {
+      document.querySelectorAll(".professor-comparison-popover").forEach((card) => card.remove());
+      window.professorSidebar?.setComparisonContext?.(professor, null);
+      return;
+    }
+
     const selectedMatch = matchingProfessors.find(
       ({ candidate }) => String(candidate.id || "") === compareSelect.value
     );
@@ -516,11 +532,11 @@ document.addEventListener("click", (event) => {
     return;
   }
 
-  document.querySelectorAll(".professor-popover").forEach((popover) => {
-    popover.remove();
+    document.querySelectorAll(".professor-popover").forEach((popover) => {
+      removeProfessorPopover(popover);
   });
   document.querySelectorAll(".professor-comparison-popover").forEach((popover) => {
-    popover.remove();
+    removeProfessorPopover(popover);
   });
 });
 

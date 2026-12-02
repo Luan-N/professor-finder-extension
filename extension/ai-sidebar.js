@@ -126,6 +126,13 @@ function clearComparisonContext() {
   professorMatchState.selectedProfessor = null;
 }
 
+// Close the assistant when its primary professor popover is removed. The
+// conversation remains saved, but the live professor context is cleared.
+function handlePrimaryPopoverRemoved() {
+  document.querySelector("#professor-match-ai-sidebar")?.remove();
+  clearComparisonContext();
+}
+
 // Render a saved or completed message as plain text. This intentionally avoids
 // interpreting model output as HTML or Markdown.
 function appendConversationMessage(container, role, content) {
@@ -394,6 +401,13 @@ async function openAISidebar(professor) {
   gemini35Option.textContent = "Gemini Flash Lite 3.5";
 
   modelSelect.append(openRouterOption, gemini31Option, gemini35Option);
+  const savedModel = (await chrome.storage.local.get("selectedAIModel")).selectedAIModel;
+  if (["openrouter/free", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"].includes(savedModel)) {
+    modelSelect.value = savedModel;
+  }
+  modelSelect.addEventListener("change", async () => {
+    await chrome.storage.local.set({ selectedAIModel: modelSelect.value });
+  });
   composerFooter.append(modelSelect, askButton);
 
   const askAI = async () => {
@@ -473,6 +487,7 @@ window.professorSidebar = {
   setContext: setCurrentProfessorContext,
   setComparisonContext,
   clearComparisonContext,
+  handlePrimaryPopoverRemoved,
   open: openAISidebar,
   createTrigger: createSidebarTrigger
 };
