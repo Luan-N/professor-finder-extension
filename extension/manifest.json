@@ -10,7 +10,8 @@
   ],
   "host_permissions": [
     "https://www.ratemyprofessors.com/*",
-    "https://openrouter.ai/*"
+    "https://openrouter.ai/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"
