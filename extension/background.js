@@ -356,13 +356,17 @@ async function executeAgentTool(toolName, args, { professor, comparisonProfessor
   if (toolName === "find_professors_by_course") {
     const courseName = args.courseName || "the requested course";
     sendAIProgress(sender, `Finding professors who teach ${courseName}...`);
-    return findProfessorsByCourse(courseName);
+    const result = await findProfessorsByCourse(courseName);
+    sendAIProgress(sender, `Found ${result.count} professors for ${courseName}.`);
+    return result;
   }
 
   if (toolName === "find_professors_by_name") {
     const name = args.name || "the requested professor";
     sendAIProgress(sender, `Looking up professor ${name}...`);
-    return findProfessorsByName(name);
+    const result = await findProfessorsByName(name);
+    sendAIProgress(sender, `Found ${result.count} professor matches for ${name}.`);
+    return result;
   }
 
   return { error: `Unknown tool: ${toolName}` };
