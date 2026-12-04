@@ -63,8 +63,10 @@
       <li>
         <strong>Webpage content:</strong> on enabled pages, the extension looks
         for professor names and related course text so it can display professor
-        markers and information. For page-related AI questions, relevant visible
-        webpage text may be read to answer the question.
+        markers and information. When the AI assistant is used, the extension
+        sends the current page title, URL, and up to 24,000 characters of visible
+        page text to the Professor Finder backend with each question. The AI
+        service receives that page text only if needed to answer the question.
       </li>
       <li>
         <strong>Professor information:</strong> professor metadata and review
@@ -76,9 +78,10 @@
       <li>
         <strong>AI assistant context:</strong> when the assistant is used, its
         question, conversation history, professor directory and metadata, and
-        relevant visible webpage text may be sent to the Professor Finder
-        backend. The backend also sends the review information needed to answer
-        the request to the AI service.
+        current page title, URL, and visible page text may be sent to the
+        Professor Finder backend. The backend sends page text and review
+        information onward to the AI service only when needed to answer the
+        request.
       </li>
     </ul>
 

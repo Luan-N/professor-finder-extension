@@ -22,6 +22,8 @@ After setup, open a supported school or other website and click the extension ic
 
 The AI question-and-answer panel sends its requests to the Professor Finder backend, which uses Kilo's `kilo-auto/small` route. Users do not need to provide an API key. Kilo may route requests to different model providers, and model availability or response time can vary.
 
+The deployed API is at `https://api.professorfinder.app`. Its health check is `https://api.professorfinder.app/health`.
+
 For course-specific comparisons, the backend sends a course filter to Rate My Professors and fetches up to 30 matching reviews per professor. Reviews for multiple professors are fetched concurrently. The assistant activity panel shows the steps taken, elapsed time, and token usage when available.
 
 ## Reloading after code changes
@@ -32,5 +34,5 @@ After editing a source file, return to `chrome://extensions` and click **Reload*
 
 - **No school results:** confirm the browser can reach `ratemyprofessors.com` and try the school search again.
 - **No professor names are marked:** enable the current site in the extension popup, then reload the page.
-- **AI requests fail:** check that the backend is running, confirm its configured URL, and inspect the browser extension's service-worker errors from the **Errors** button on `chrome://extensions`.
+- **AI requests fail:** check `https://api.professorfinder.app/health`, then inspect the browser extension's service-worker errors from the **Errors** button on `chrome://extensions`.
 
