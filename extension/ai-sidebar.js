@@ -398,12 +398,32 @@ async function openAISidebar(professor) {
     blankStateTitle.textContent = "Try asking";
     blankState.appendChild(blankStateTitle);
 
+    const selectedName = `${professor.firstName || ""} ${professor.lastName || ""}`.trim() || "this professor";
+    const courseCodes = Array.isArray(professor.courses) ? professor.courses : [];
+    const course = String(courseCodes[0] || "").replace(/^([A-Z]+)(\d)/i, "$1 $2");
+    const syllabusCourseCode = courseCodes.find((code) => /^CS\s*\d/i.test(String(code)));
+    const syllabusCourse = String(syllabusCourseCode || "").replace(/^([A-Z]+)(\d)/i, "$1 $2");
+    const rating = Number.isFinite(Number(professor.avgRating)) ? Number(professor.avgRating).toFixed(1) : null;
+    const difficulty = Number.isFinite(Number(professor.avgDifficulty)) ? Number(professor.avgDifficulty).toFixed(1) : null;
+    let schoolName = "";
+    try {
+      ({ schoolName = "" } = await chrome.storage.local.get("schoolName"));
+    } catch (error) {
+      console.warn("Could not load the selected school for syllabus suggestions:", error.message);
+    }
     const prompts = [
-      "Why do students rate this professor this way?",
-      "What do students say about exams and assignments?",
-      "What is the workload like?",
-      "Which courses does this professor teach?"
+      rating && difficulty
+        ? `How should I interpret ${selectedName}'s ${rating} rating and ${difficulty} difficulty?`
+        : `What do students think of ${selectedName}?`,
+      `What do reviews say about ${selectedName}'s teaching and grading?`,
+      course
+        ? `What do reviews say about ${selectedName} in ${course}?`
+        : `What do reviews say about ${selectedName}'s workload and exams?`
     ];
+    if (/san jose state/i.test(schoolName) && syllabusCourse) {
+      prompts.push(`What do the latest ${syllabusCourse} syllabi say about course policies and grading?`);
+      prompts.push(`What CS syllabi are listed for ${selectedName} in the latest SJSU term?`);
+    }
 
     for (const prompt of prompts) {
       const promptButton = document.createElement("button");

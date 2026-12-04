@@ -26,7 +26,7 @@ The deployed API is at `https://api.professorfinder.app`. Its health check is `h
 
 For course-specific comparisons, the backend sends a course filter to Rate My Professors and fetches up to 30 matching reviews per professor. Reviews for multiple professors are fetched concurrently. The assistant activity panel shows the steps taken, elapsed time, and token usage when available.
 
-For SJSU Computer Science syllabus requests, the backend looks up the current term's official list, filters by course and optional instructor surname, and extracts text from matching syllabus PDFs. The extracted syllabus text is sent to Kilo with the question; answers can include the official PDF source link.
+For SJSU Computer Science syllabus questions and professor comparisons, the backend looks up the latest posted term's official list, filters by course and/or instructor surnames, and extracts text from matching syllabus PDFs. The extracted syllabus text is sent to Kilo with the question; answers can include the official PDF source link.
 
 ## Reloading after code changes
 
