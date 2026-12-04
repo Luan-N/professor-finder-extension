@@ -79,9 +79,10 @@
         <strong>AI assistant context:</strong> when the assistant is used, its
         question, conversation history, professor directory and metadata, and
         current page title, URL, and visible page text may be sent to the
-        Professor Finder backend. The backend sends page text and review
-        information onward to the AI service only when needed to answer the
-        request.
+        Professor Finder backend. For SJSU Computer Science syllabus questions,
+        the backend may also fetch matching public syllabus PDFs and send their
+        extracted text to the AI service. The backend sends page text and review
+        information onward only when needed to answer the request.
       </li>
     </ul>
 
@@ -95,9 +96,11 @@
       When the user uses an AI feature, the extension sends the question and
       available context to the Professor Finder backend hosted on Cloudflare.
       The backend sends the question and relevant context, including needed
-      professor reviews, to the Kilo AI Gateway using its kilo-auto/small route.
-      Kilo may route a request to a third-party model provider. These services
-      process information under their own privacy policies and terms.
+      professor reviews and, for SJSU CS syllabus questions, extracted text from
+      matching public syllabus PDFs, to the Kilo AI Gateway using its
+      kilo-auto/small route. Kilo may route a request to a third-party model
+      provider. These services process information under their own privacy
+      policies and terms.
     </p>
 
     <h2>Storage and retention</h2>

@@ -15,5 +15,8 @@
     "typescript": "^5.5.2",
     "vitest": "~5.0.3",
     "wrangler": "^4.171.0"
+  },
+  "dependencies": {
+    "unpdf": "^2.2.3"
   }
 }

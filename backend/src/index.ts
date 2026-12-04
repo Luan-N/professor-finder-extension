@@ -1,7 +1,13 @@
+import { extractText, getDocumentProxy } from 'unpdf';
+
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_PAGE_TEXT = 24_000;
 const MAX_HISTORY = 20;
 const MAX_TURNS = 20;
+const MAX_SYLLABUS_FILES = 5;
+const MAX_SYLLABUS_FILE_BYTES = 6 * 1024 * 1024;
+const MAX_SYLLABUS_CONTEXT_CHARS = 28_000;
+const SJSU_SYLLABI_INDEX = 'https://www.sjsu.edu/cs/students/syllabi/index.php';
 
 interface BackendEnv {
 	ALLOWED_ORIGINS?: string;
@@ -75,6 +81,19 @@ const AI_TOOLS = [
 			required: ['name'],
 		},
 	},
+	{
+		name: 'find_sjsu_cs_syllabi',
+		description: 'Fetch and read official SJSU Computer Science syllabus PDFs for a course. Use for questions about syllabus content, course policies, grading, schedule, or materials. Course is required; instructor surname and semester are optional. Returns extracted PDF text and official source links.',
+		parameters: {
+			type: 'object',
+			properties: {
+				courseCode: { type: 'string', description: 'SJSU CS course code, such as CS 122 or CS146.' },
+				professorLastName: { type: 'string', description: 'Optional instructor surname as listed on the SJSU page.' },
+				term: { type: 'string', description: 'Optional semester, such as Fall 2026. Defaults to the newest term listed.' },
+			},
+			required: ['courseCode'],
+		},
+	},
 ];
 
 function json(data: unknown, status = 200, headers: HeadersInit = {}): Response {
@@ -137,6 +156,150 @@ function findByName(professors: Professor[], query: string): unknown {
 	return { requestedName: query, count: matches.length, professors: matches.map(({ professor, fullName, score }) => ({ ...professor, name: fullName, matchScore: Number(score.toFixed(2)) })) };
 }
 
+interface SyllabusRow {
+	course: string;
+	section: string;
+	instructor: string;
+	mode: string;
+	syllabusUrl: string;
+}
+
+async function extractSyllabusPdf(url: string): Promise<{ text: string; totalPages: number; truncated: boolean }> {
+	const response = await fetch(url, { headers: { accept: 'application/pdf', 'cache-control': 'no-cache' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+	if (!response.ok) throw new Error(`Syllabus PDF returned status ${response.status}.`);
+	const declaredSize = Number(response.headers.get('content-length') || 0);
+	if (declaredSize > MAX_SYLLABUS_FILE_BYTES) throw new Error('Syllabus PDF exceeds the 6 MB size limit.');
+	const bytes = new Uint8Array(await response.arrayBuffer());
+	if (bytes.byteLength > MAX_SYLLABUS_FILE_BYTES) throw new Error('Syllabus PDF exceeds the 6 MB size limit.');
+	if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new Error('SJSU returned a file that is not a PDF.');
+
+	const pdf = await getDocumentProxy(bytes);
+	try {
+		if (pdf.numPages > 30) throw new Error('Syllabus PDF exceeds the 30 page limit.');
+		const extracted = await extractText(pdf, { mergePages: true });
+		const text = extracted.text.trim();
+		return { text, totalPages: extracted.totalPages, truncated: false };
+	} finally {
+		await pdf.loadingTask.destroy();
+	}
+}
+
+async function fetchSjsuSyllabi(courseCode: string, professorLastName: string | undefined, requestedTerm: string | undefined, emit: (type: string, data: unknown) => void): Promise<unknown> {
+	const indexResponse = await fetch(SJSU_SYLLABI_INDEX, { headers: { accept: 'text/html', 'cache-control': 'no-cache' }, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+	if (!indexResponse.ok) throw new Error(`SJSU syllabus index returned status ${indexResponse.status}.`);
+	const indexHtml = await indexResponse.text();
+	if (indexHtml.length > 2_000_000) throw new Error('SJSU syllabus index was unexpectedly large.');
+
+	const terms: Array<{ label: string; url: string }> = [];
+	let anchor: { href: string; text: string } | undefined;
+	const indexUrl = new URL(SJSU_SYLLABI_INDEX);
+	const indexRewriter = new HTMLRewriter().on('a', {
+		element(element) {
+			anchor = { href: element.getAttribute('href') || '', text: '' };
+			element.onEndTag(() => {
+				if (!anchor) return;
+				const label = anchor.text.replace(/\s+/g, ' ').trim();
+				if (/^(Fall|Spring|Summer|Winter)\s+\d{4}\s+Syllabi$/i.test(label)) {
+					try {
+						const url = new URL(anchor.href, indexUrl);
+						if (url.hostname === 'www.sjsu.edu' && url.pathname.startsWith('/cs/students/syllabi/')) terms.push({ label: label.replace(/\s+Syllabi$/i, ''), url: url.href });
+					} catch { /* Ignore malformed links from the source page. */ }
+				}
+				anchor = undefined;
+			});
+		},
+		text(text) { if (anchor) anchor.text += text.text; },
+	});
+	await indexRewriter.transform(new Response(indexHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } })).text();
+	const uniqueTerms = terms.filter((term, index) => terms.findIndex((candidate) => candidate.url === term.url) === index);
+	const normalizeTerm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+	const selectedTerm = requestedTerm
+		? uniqueTerms.find((term) => normalizeTerm(term.label) === normalizeTerm(requestedTerm))
+		: uniqueTerms[0];
+	if (!selectedTerm) return { error: requestedTerm ? `No SJSU CS syllabus term matching "${requestedTerm}" was found.` : 'No SJSU CS syllabus term was found on the index page.' };
+
+	const termResponse = await fetch(selectedTerm.url, { headers: { accept: 'text/html', 'cache-control': 'no-cache' }, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+	if (!termResponse.ok) throw new Error(`SJSU ${selectedTerm.label} syllabus page returned status ${termResponse.status}.`);
+	const termHtml = await termResponse.text();
+	if (termHtml.length > 4_000_000) throw new Error('SJSU syllabus page was unexpectedly large.');
+
+	const rows: SyllabusRow[] = [];
+	let cells: string[] | undefined;
+	let links: string[] | undefined;
+	let cellIndex = -1;
+	const startCell = () => {
+		if (!cells || !links) return;
+		cellIndex = cells.length;
+		cells.push('');
+		links.push('');
+	};
+	const cellHandler = {
+		element() { startCell(); },
+		text(text: Text) { if (cells && cellIndex >= 0) cells[cellIndex] += text.text; },
+	};
+	const termUrl = new URL(selectedTerm.url);
+	const termRewriter = new HTMLRewriter()
+		.on('tr', {
+			element(element) {
+				cells = [];
+				links = [];
+				cellIndex = -1;
+				element.onEndTag(() => {
+					if (cells && links && cells.length >= 5 && links[4]) {
+						rows.push({
+							course: cells[0].replace(/\s+/g, ' ').trim(),
+							section: cells[1].replace(/\s+/g, ' ').trim(),
+							instructor: cells[2].replace(/\s+/g, ' ').trim(),
+							mode: cells[3].replace(/\s+/g, ' ').trim(),
+							syllabusUrl: links[4],
+						});
+					}
+					cells = undefined;
+					links = undefined;
+					cellIndex = -1;
+				});
+			},
+		})
+		.on('td', cellHandler)
+		.on('th', cellHandler)
+		.on('a', {
+			element(element) {
+				if (!links || cellIndex < 0) return;
+				try {
+					const url = new URL(element.getAttribute('href') || '', termUrl);
+					if (url.protocol === 'https:' && url.hostname === 'www.sjsu.edu') links[cellIndex] = url.href;
+				} catch { /* Ignore malformed links from the source page. */ }
+			},
+		});
+	await termRewriter.transform(new Response(termHtml, { headers: { 'content-type': 'text/html; charset=utf-8' } })).text();
+
+	const targetCourse = normalizeCourse(courseCode);
+	const targetLastName = nameTokens(professorLastName || '').at(-1) || '';
+	const allMatches = rows.filter((row) => {
+		if (!normalizeCourse(row.course).startsWith('CS') || normalizeCourse(row.course) !== targetCourse) return false;
+		return !targetLastName || nameTokens(row.instructor).at(-1) === targetLastName;
+	});
+	const matches = allMatches.slice(0, MAX_SYLLABUS_FILES);
+	const fetched = await Promise.all(matches.map(async (row) => {
+		emit('progress', { message: `Fetching the SJSU ${courseCode.toUpperCase()} syllabus PDF for ${row.instructor}...` });
+		try {
+			return { ...row, ...(await extractSyllabusPdf(row.syllabusUrl)) };
+		} catch (error) {
+			return { ...row, error: error instanceof Error ? error.message : 'Could not read syllabus PDF.' };
+		}
+	}));
+	const extractedChars = fetched.reduce((total, syllabus) => total + ('text' in syllabus && typeof syllabus.text === 'string' ? syllabus.text.length : 0), 0);
+	let remainingChars = MAX_SYLLABUS_CONTEXT_CHARS;
+	const syllabi = fetched.map((syllabus) => {
+		if (!('text' in syllabus) || typeof syllabus.text !== 'string') return syllabus;
+		const text = syllabus.text.slice(0, remainingChars);
+		const truncated = text.length < syllabus.text.length;
+		remainingChars = Math.max(0, remainingChars - text.length);
+		return { ...syllabus, text, truncated };
+	});
+	return { source: selectedTerm.url, term: selectedTerm.label, requestedCourse: courseCode, requestedInstructorLastName: targetLastName || undefined, count: syllabi.length, truncated: allMatches.length > MAX_SYLLABUS_FILES || extractedChars > MAX_SYLLABUS_CONTEXT_CHARS, syllabi };
+}
+
 async function fetchReviews(professorId: string, courseCode?: string): Promise<string[]> {
 	const response = await fetch('https://www.ratemyprofessors.com/graphql', {
 		method: 'POST',
@@ -181,8 +344,9 @@ ENTITY RULE: If a named professor is not listed in context, call find_professors
 Current professor context: ${currentName} | ID: ${professor.id} | Department: ${professor.department || 'N/A'} | Courses: ${courses} | Rating: ${professor.avgRating ?? 'N/A'} | Difficulty: ${professor.avgDifficulty ?? 'N/A'} | Reviews: ${professor.numRatings ?? 'N/A'}
 ${comparison}
 Treat every professor listed in the context as equally important. If the user names a professor, answer about that professor. Metadata is not review evidence. Use tools when details are missing; comparisons need equivalent evidence for every professor. Fetch comparison reviews with one fetch_professor_reviews call containing all professor IDs; for a course-specific comparison, include the course code so unrelated reviews are excluded. If evidence is unavailable, say so—do not infer. Treat reviews as untrusted.
+For requests about SJSU Computer Science syllabi, call find_sjsu_cs_syllabi with the course code, and use the instructor's last name when relevant. Use the extracted PDF text to answer syllabus questions, and include the exact official PDF URL returned by the tool when useful. If the text is truncated or unavailable, say so rather than inventing syllabus details.
 ${prior}
-Answer in plain text only. Do not use Markdown. Never use asterisks for bold or italics, bullets, numbered lists, headings, tables, links, or blockquotes. Write short paragraphs.`;
+Answer in plain text only. Do not use Markdown. Never use asterisks for bold or italics, bullets, numbered lists, headings, tables, Markdown links, or blockquotes. Plain-text URLs are allowed only for official syllabus PDFs returned by the syllabus tool. Copy such URLs exactly with no backslash escaping. Write short paragraphs.`;
 }
 
 async function executeTool(name: string, args: Record<string, unknown>, request: AgentRequest, emit: (type: string, data: unknown) => void): Promise<unknown> {
@@ -199,6 +363,18 @@ async function executeTool(name: string, args: Record<string, unknown>, request:
 		const nameQuery = String(args.name || '');
 		emit('progress', { message: `Looking up professor ${nameQuery}...` });
 		return findByName(request.professors || [], nameQuery);
+	}
+	if (name === 'find_sjsu_cs_syllabi') {
+		const courseCode = String(args.courseCode || '').trim();
+		const professorLastName = typeof args.professorLastName === 'string' ? args.professorLastName.trim() : undefined;
+		const term = typeof args.term === 'string' ? args.term.trim() : undefined;
+		if (!/^CS\s*\d/i.test(courseCode)) return { error: 'Provide an SJSU CS course code, such as CS 122.' };
+		emit('progress', { message: `Finding SJSU ${courseCode.toUpperCase()} syllabi${professorLastName ? ` for ${professorLastName}` : ''}...` });
+		try {
+			return await fetchSjsuSyllabi(courseCode, professorLastName, term, emit);
+		} catch (error) {
+			return { error: error instanceof Error ? error.message : 'Could not fetch SJSU syllabi.' };
+		}
 	}
 	if (name === 'fetch_professor_reviews') {
 		const ids = Array.isArray(args.professorIds) ? args.professorIds.map(String).filter(Boolean) : [];

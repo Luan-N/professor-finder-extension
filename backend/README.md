@@ -11,6 +11,8 @@ Production endpoint: `https://api.professorfinder.app`
 
 The AI route accepts the professor directory, selected professor context, page text, question, and conversation history.
 
+The agent also has a focused SJSU CS syllabus lookup tool. It reads the official syllabus index and newest term page on demand, filters by course and optional instructor surname, fetches matching official PDF files, and extracts their text for the model. PDF downloads and extracted context are size-limited; the extracted syllabus text is sent to Kilo with the user's question. No syllabus content is cached.
+
 ## Local development
 
 1. Run `npm run dev`.
