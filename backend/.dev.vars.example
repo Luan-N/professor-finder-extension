@@ -1,0 +1,3 @@
+# Add the unpacked or published extension origin when browser CORS applies.
+# Multiple origins can be comma-separated.
+ALLOWED_ORIGINS=chrome-extension://replace-with-extension-id

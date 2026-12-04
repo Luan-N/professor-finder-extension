@@ -11,14 +11,6 @@ const domainList = document.getElementById("domainList");
 const toggleEduSitesButton = document.getElementById("toggleEduSitesButton");
 let currentHostname = "";
 
-// AI Settings vars
-const apiKeyInput = document.getElementById("apiKeyInput");
-const saveApiKeyButton = document.getElementById("saveApiKeyButton");
-const apiKeyStatus = document.getElementById("apiKeyStatus");
-const geminiApiKeyInput = document.getElementById("geminiApiKeyInput");
-const saveGeminiApiKeyButton = document.getElementById("saveGeminiApiKeyButton");
-const geminiApiKeyStatus = document.getElementById("geminiApiKeyStatus");
-
 /**
  * Updates the current school display based on stored data
  */
@@ -107,18 +99,6 @@ async function renderDomains() {
   });
 } //Whitelist end
 
-// AI API Key part
-// Load the saved key when the popup opens
-async function loadApiKey() {
-  const { apiKey, geminiApiKey } = await chrome.storage.local.get(["apiKey", "geminiApiKey"]);
-  if (apiKey) {
-    apiKeyInput.value = apiKey;
-  }
-  if (geminiApiKey) {
-    geminiApiKeyInput.value = geminiApiKey;
-  }
-}
-
 async function updateEduSitesToggle() {
   const { eduSitesEnabled = true } = await chrome.storage.local.get("eduSitesEnabled");
   toggleEduSitesButton.textContent = eduSitesEnabled
@@ -154,54 +134,6 @@ toggleEduSitesButton.addEventListener("click", async () => {
       ? ".edu sites are enabled."
       : ".edu sites are disabled.";
   }
-});
-
-// Save the key when the button is clicked
-saveApiKeyButton.addEventListener("click", async () => {
-  const key = apiKeyInput.value.trim();
-  
-  if (!key) {
-    apiKeyStatus.style.color = "red";
-    apiKeyStatus.textContent = "Please enter a valid API key.";
-    return;
-  }
-
-  if (!key.startsWith("sk-or-")) {
-    apiKeyStatus.style.color = "red";
-    apiKeyStatus.textContent = "Invalid format. Key must start with sk-or-";
-    return;
-  }
-
-  // Save to Chrome storage
-  await chrome.storage.local.set({ apiKey: key });
-  
-  // Show success message
-  apiKeyStatus.style.color = "green";
-  apiKeyStatus.textContent = "OpenRouter Key saved successfully!";
-  
-  // Clear the message after 3 seconds
-  setTimeout(() => {
-    apiKeyStatus.textContent = "";
-  }, 3000);
-}); // AI API Key part end
-
-// Save the Gemini key separately so it does not overwrite the OpenRouter key.
-saveGeminiApiKeyButton.addEventListener("click", async () => {
-  const key = geminiApiKeyInput.value.trim();
-
-  if (!key) {
-    geminiApiKeyStatus.style.color = "red";
-    geminiApiKeyStatus.textContent = "Please enter a Gemini API key.";
-    return;
-  }
-
-  await chrome.storage.local.set({ geminiApiKey: key });
-  geminiApiKeyStatus.style.color = "green";
-  geminiApiKeyStatus.textContent = "Gemini key saved successfully!";
-
-  setTimeout(() => {
-    geminiApiKeyStatus.textContent = "";
-  }, 3000);
 });
 
 async function checkCurrentTab() {
@@ -288,6 +220,5 @@ document.addEventListener("DOMContentLoaded", () => {
   updateCurrentSchoolDisplay();
   checkCurrentTab();
   renderDomains();
-  loadApiKey(); // For AI
   updateEduSitesToggle();
 });

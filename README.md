@@ -18,21 +18,11 @@ There is no build command or dependency installation. To run the project:
 
 After setup, open a supported school or other website and click the extension icon. `.edu` pages are enabled by default; use **Disable on all .edu sites** in the popup if you want to turn off automatic scanning there. Use **Enable on this site** for non-`.edu` sites. Professor names found on the page will be marked, and clicking a mark opens the professor panel.
 
-## API keys
+## AI assistant
 
-API keys are optional for professor matching and review lookup. They are required only for the AI question-and-answer panel.
+The AI question-and-answer panel sends its requests to the Professor Finder backend, which uses Kilo's `kilo-auto/small` route. Users do not need to provide an API key. Kilo may route requests to different model providers, and model availability or response time can vary.
 
-You can use either provider:
-
-- **OpenRouter**: create a key at [openrouter.ai/keys](https://openrouter.ai/keys), then paste it into **OpenRouter API key** in the extension popup. OpenRouter keys start with `sk-or-`.
-- **Google Gemini**: create a key at [Google AI Studio](https://aistudio.google.com/app/apikey), then paste it into **Gemini API key** in the extension popup.
-
-Choose the matching model in the professor panel:
-
-- `OpenRouter Free` uses the OpenRouter key.
-- `Gemini Flash Lite 3.1` or `Gemini Flash Lite 3.5` uses the Gemini key.
-
-Keys are saved in this browser profile's extension storage. Do not commit API keys to the repository or share a packaged copy containing your personal key. If a key is exposed, revoke it with the provider and create a replacement.
+For course-specific comparisons, the backend sends a course filter to Rate My Professors and fetches up to 30 matching reviews per professor. Reviews for multiple professors are fetched concurrently. The assistant activity panel shows the steps taken, elapsed time, and token usage when available.
 
 ## Reloading after code changes
 
@@ -42,6 +32,5 @@ After editing a source file, return to `chrome://extensions` and click **Reload*
 
 - **No school results:** confirm the browser can reach `ratemyprofessors.com` and try the school search again.
 - **No professor names are marked:** enable the current site in the extension popup, then reload the page.
-- **AI says a key is missing:** save the key for the provider used by the selected model.
-- **AI requests fail:** check the provider key, account limits, and the browser extension's service-worker errors from the **Errors** button on `chrome://extensions`.
+- **AI requests fail:** check that the backend is running, confirm its configured URL, and inspect the browser extension's service-worker errors from the **Errors** button on `chrome://extensions`.
 

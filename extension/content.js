@@ -31,34 +31,6 @@ async function getSavedProfessors() {
   return result.professors || [];
 }
 
-// Tool bridge for page context. The background worker requests this only when
-// the user's question depends on text visible on the current webpage.
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action !== "GET_CURRENT_PAGE_TEXT") return;
-
-  try {
-    const pageClone = document.body.cloneNode(true);
-    pageClone.querySelectorAll("#professor-match-ai-sidebar, .professor-popover, script, style, noscript")
-      .forEach((element) => element.remove());
-
-    const text = (pageClone.innerText || pageClone.textContent || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 24000);
-
-    sendResponse({
-      success: true,
-      title: document.title,
-      url: window.location.href,
-      text
-    });
-  } catch (error) {
-    sendResponse({ success: false, error: error.message });
-  }
-
-  return true;
-});
-
 function buildProfessorMatchers(professors) {
   const matchersByPattern = new Map();
   professors.forEach((professor, index) => {

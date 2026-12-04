@@ -179,27 +179,12 @@ input:focus {
   font-size: 11px !important;
 }
 
-.key-group + .key-group {
-  margin-top: 13px;
-  padding-top: 13px;
-  border-top: 1px solid #f0ead7;
-}
-
 label {
   display: block;
   margin-bottom: 5px;
   color: #555;
   font-size: 12px;
   font-weight: 650;
-}
-
-.key-group input { margin-bottom: 6px; }
-
-.status-text {
-  min-height: 14px;
-  margin-top: 4px;
-  color: #388e3c;
-  font-size: 11px;
 }
 
 /* Onboarding uses the same simple white-and-gold visual language. */

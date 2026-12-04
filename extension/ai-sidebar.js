@@ -1,9 +1,35 @@
-// The sidebar sends AI requests to the background service worker. The worker
-// selects the provider and keeps both API keys out of page code.
-async function runAIAgent(professor, userQuestion, comparisonProfessors = [], model = "openrouter/free", conversationContext = {}) {
+function getCurrentPageContext() {
+  try {
+    const pageClone = document.body?.cloneNode(true);
+    if (!pageClone) return { title: document.title, url: window.location.href, text: "" };
+
+    pageClone.querySelectorAll("#professor-match-ai-sidebar, .professor-popover, script, style, noscript")
+      .forEach((element) => element.remove());
+
+    return {
+      title: document.title,
+      url: window.location.href,
+      text: (pageClone.innerText || pageClone.textContent || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 24000)
+    };
+  } catch (error) {
+    return { title: document.title || "", url: window.location.href, text: "" };
+  }
+}
+
+async function runAIAgent(professor, userQuestion, comparisonProfessors = [], conversationContext = {}) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(
-      { action: "RUN_AI_AGENT", professor, userQuestion, comparisonProfessors, model, conversationContext },
+      {
+        action: "RUN_AI_AGENT",
+        professor,
+        userQuestion,
+        comparisonProfessors,
+        pageContext: getCurrentPageContext(),
+        conversationContext
+      },
       (response) => {
         if (chrome.runtime.lastError) {
           resolve(`Error: ${chrome.runtime.lastError.message}`);
@@ -12,7 +38,8 @@ async function runAIAgent(professor, userQuestion, comparisonProfessors = [], mo
         } else {
           resolve({
             answer: response.answer || "The AI returned an empty answer.",
-            usage: response.usage || null
+            usage: response.usage || null,
+            elapsedMs: response.elapsedMs || null
           });
         }
       }
@@ -135,10 +162,22 @@ function handlePrimaryPopoverRemoved() {
 
 // Render a saved or completed message as plain text. This intentionally avoids
 // interpreting model output as HTML or Markdown.
+function removeMarkdownFormatting(value) {
+  return String(value || "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+[.)]\s+/gm, "")
+    .replace(/\*\*(.*?)\*\*/gs, "$1")
+    .replace(/__(.*?)__/gs, "$1")
+    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
+    .replace(/(?<!_)_([^_\n]+)_(?!_)/g, "$1")
+    .replace(/`{1,3}([^`\n]+)`{1,3}/g, "$1");
+}
+
 function appendConversationMessage(container, role, content) {
   const message = document.createElement("div");
   message.className = `professor-ai-message professor-ai-message-${role}`;
-  message.textContent = content;
+  message.textContent = role === "assistant" ? removeMarkdownFormatting(content) : content;
   container.appendChild(message);
   container.scrollTop = container.scrollHeight;
   return message;
@@ -146,8 +185,8 @@ function appendConversationMessage(container, role, content) {
 
 // Keep tool activity available for inspection without mixing it into the
 // persisted conversation messages.
-function appendAuditDetails(container, steps, usage = null) {
-  if ((!Array.isArray(steps) || steps.length === 0) && !usage) return;
+function appendAuditDetails(container, steps, usage = null, elapsedMs = null) {
+  if ((!Array.isArray(steps) || steps.length === 0) && !usage && !elapsedMs) return;
 
   const details = document.createElement("details");
   details.className = "professor-ai-audit";
@@ -162,6 +201,12 @@ function appendAuditDetails(container, steps, usage = null) {
     const item = document.createElement("div");
     item.textContent = step;
     list.appendChild(item);
+  }
+
+  if (elapsedMs) {
+    const timeItem = document.createElement("div");
+    timeItem.textContent = `Time taken: ${(elapsedMs / 1000).toFixed(1)} seconds`;
+    list.appendChild(timeItem);
   }
 
   if (usage) {
@@ -329,7 +374,7 @@ async function openAISidebar(professor) {
       ? professorMatchState.conversation.auditTrail.find((entry) => entry.answer === message.content)
       : null;
     const renderedMessage = appendConversationMessage(body, message.role, message.content);
-    if (audit) appendAuditDetails(renderedMessage, audit.steps);
+    if (audit) appendAuditDetails(renderedMessage, audit.steps, audit.usage, audit.elapsedMs);
   }
 
   const composer = document.createElement("div");
@@ -385,31 +430,7 @@ async function openAISidebar(professor) {
   const composerFooter = document.createElement("div");
   composerFooter.className = "professor-ai-sidebar-composer-footer";
 
-  const modelSelect = document.createElement("select");
-  modelSelect.className = "professor-ai-model-select";
-  modelSelect.setAttribute("aria-label", "AI model");
-
-  const openRouterOption = document.createElement("option");
-  openRouterOption.value = "openrouter/free";
-  openRouterOption.textContent = "OpenRouter Free";
-
-  const gemini31Option = document.createElement("option");
-  gemini31Option.value = "gemini-3.1-flash-lite";
-  gemini31Option.textContent = "Gemini Flash Lite 3.1";
-
-  const gemini35Option = document.createElement("option");
-  gemini35Option.value = "gemini-3.5-flash-lite";
-  gemini35Option.textContent = "Gemini Flash Lite 3.5";
-
-  modelSelect.append(openRouterOption, gemini31Option, gemini35Option);
-  const savedModel = (await chrome.storage.local.get("selectedAIModel")).selectedAIModel;
-  if (["openrouter/free", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"].includes(savedModel)) {
-    modelSelect.value = savedModel;
-  }
-  modelSelect.addEventListener("change", async () => {
-    await chrome.storage.local.set({ selectedAIModel: modelSelect.value });
-  });
-  composerFooter.append(modelSelect, askButton);
+  composerFooter.append(askButton);
 
   const askAI = async () => {
     const question = input.value.trim();
@@ -434,20 +455,20 @@ async function openAISidebar(professor) {
         professor,
         question,
         professorMatchState.comparisonProfessors,
-        modelSelect.value,
         {
           messages: professorMatchState.conversation.messages.slice(0, -1),
           auditTrail: professorMatchState.conversation.auditTrail.slice(-5)
         }
       );
-      const answer = typeof result === "string" ? result : result.answer;
+      const answer = removeMarkdownFormatting(typeof result === "string" ? result : result.answer);
       const usage = typeof result === "string" ? null : result.usage;
+      const elapsedMs = typeof result === "string" ? null : result.elapsedMs;
       const auditSteps = [...professorMatchState.conversation.activeAuditSteps];
       answerMessage.classList.remove("professor-ai-progress-message");
       answerMessage.textContent = answer;
-      appendAuditDetails(answerMessage, auditSteps, usage);
+      appendAuditDetails(answerMessage, auditSteps, usage, elapsedMs);
       professorMatchState.conversation.messages.push({ role: "assistant", content: answer });
-      professorMatchState.conversation.auditTrail.push({ question, answer, steps: auditSteps, usage });
+      professorMatchState.conversation.auditTrail.push({ question, answer, steps: auditSteps, usage, elapsedMs });
       professorMatchState.conversation.activeAuditSteps = [];
       await saveConversation();
     } catch (error) {
