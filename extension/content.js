@@ -1,5 +1,5 @@
 // Content script: scans web pages for professor names from saved storage and marks them
-console.log("Professor Match content.js started");
+console.log("Professor Finder content.js started");
 const MARKER_CLASS = "professor-match-marker";
 
 // Remove a popover and notify the sidebar only when the primary popover goes
@@ -14,9 +14,13 @@ function removeProfessorPopover(popover) {
 
 async function isAllowedSite() {
   const hostname = window.location.hostname.toLowerCase();
-  if (hostname.endsWith(".edu")) return true;
+  const { eduSitesEnabled = true, allowedDomains = [] } = await chrome.storage.local.get([
+    "eduSitesEnabled",
+    "allowedDomains"
+  ]);
+
+  if (hostname.endsWith(".edu")) return eduSitesEnabled;
   
-  const { allowedDomains = [] } = await chrome.storage.local.get("allowedDomains");
   return allowedDomains.some(domain => 
     hostname === domain || hostname.endsWith("." + domain)
   );
@@ -514,7 +518,7 @@ async function scanPageForProfessors() {
     const matches = markProfessorsOnPage(potentialMatches);
     pageObserver.takeRecords();
   } catch (error) {
-    console.error("Professor Match content script error:", error);
+    console.error("Professor Finder content script error:", error);
   } finally {
     isScanning = false;
   }
@@ -571,9 +575,31 @@ const pageObserver = new MutationObserver((mutations) => {
   if (pageChanged) scheduleScan();
 });
 
+function removeProfessorMarkers() {
+  document.querySelectorAll(".professor-match-group").forEach((group) => {
+    const markerText = group.querySelector(`.${MARKER_CLASS}`)?.textContent || group.textContent || "";
+    group.replaceWith(document.createTextNode(markerText));
+  });
+}
+
+function stopExtension() {
+  pageObserver.disconnect();
+  if (scanTimer !== null) {
+    window.clearTimeout(scanTimer);
+    scanTimer = null;
+  }
+
+  document.querySelectorAll(".professor-popover").forEach(removeProfessorPopover);
+  document.querySelector("#professor-match-ai-sidebar")?.remove();
+  removeProfessorMarkers();
+}
+
 async function startExtension() {
   const allowed = await isAllowedSite();
-  if (!allowed) return; 
+  if (!allowed) {
+    stopExtension();
+    return;
+  }
 
   pageObserver.observe(document.body, {
     subtree: true,
@@ -583,5 +609,16 @@ async function startExtension() {
 
   scanPageForProfessors();
 }
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes.eduSitesEnabled) return;
+  if (!window.location.hostname.toLowerCase().endsWith(".edu")) return;
+
+  if (changes.eduSitesEnabled.newValue === false) {
+    stopExtension();
+  } else {
+    startExtension();
+  }
+});
 
 startExtension();

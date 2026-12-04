@@ -8,6 +8,7 @@ const allowCurrentSiteButton = document.getElementById("allowCurrentSiteButton")
 const manualDomainInput = document.getElementById("manualDomainInput");
 const addDomainButton = document.getElementById("addDomainButton");
 const domainList = document.getElementById("domainList");
+const toggleEduSitesButton = document.getElementById("toggleEduSitesButton");
 let currentHostname = "";
 
 // AI Settings vars
@@ -118,6 +119,43 @@ async function loadApiKey() {
   }
 }
 
+async function updateEduSitesToggle() {
+  const { eduSitesEnabled = true } = await chrome.storage.local.get("eduSitesEnabled");
+  toggleEduSitesButton.textContent = eduSitesEnabled
+    ? "Disable on all .edu sites"
+    : "Enable on all .edu sites";
+  toggleEduSitesButton.setAttribute("aria-pressed", String(eduSitesEnabled));
+}
+
+toggleEduSitesButton.addEventListener("click", async () => {
+  const { eduSitesEnabled = true } = await chrome.storage.local.get("eduSitesEnabled");
+  const nextValue = !eduSitesEnabled;
+
+  await chrome.storage.local.set({ eduSitesEnabled: nextValue });
+  await updateEduSitesToggle();
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const isEduPage = tab?.url && (() => {
+    try {
+      return new URL(tab.url).hostname.toLowerCase().endsWith(".edu");
+    } catch (error) {
+      return false;
+    }
+  })();
+
+  if (isEduPage && tab.id) {
+    siteStatus.textContent = nextValue
+      ? "Enabled on .edu sites. Reloading this page..."
+      : "Disabled on .edu sites. Reloading this page...";
+    await chrome.tabs.reload(tab.id);
+    window.close();
+  } else {
+    siteStatus.textContent = nextValue
+      ? ".edu sites are enabled."
+      : ".edu sites are disabled.";
+  }
+});
+
 // Save the key when the button is clicked
 saveApiKeyButton.addEventListener("click", async () => {
   const key = apiKeyInput.value.trim();
@@ -181,11 +219,17 @@ async function checkCurrentTab() {
     currentHostname = url.hostname.toLowerCase();
     siteStatus.textContent = `Current site: ${currentHostname}`;
 
-    const { allowedDomains = [] } = await chrome.storage.local.get("allowedDomains");
+    const { eduSitesEnabled = true, allowedDomains = [] } = await chrome.storage.local.get([
+      "eduSitesEnabled",
+      "allowedDomains"
+    ]);
     const isEdu = currentHostname.endsWith(".edu");
     const isWhitelisted = allowedDomains.includes(currentHostname);
 
-    if (isEdu || isWhitelisted) {
+    if (isEdu && !eduSitesEnabled) {
+      allowCurrentSiteButton.textContent = "Enable .edu sites above";
+      allowCurrentSiteButton.disabled = true;
+    } else if (isEdu || isWhitelisted) {
       allowCurrentSiteButton.textContent = "Already Enabled";
       allowCurrentSiteButton.disabled = true;
       allowCurrentSiteButton.style.backgroundColor = "#888";
@@ -245,4 +289,5 @@ document.addEventListener("DOMContentLoaded", () => {
   checkCurrentTab();
   renderDomains();
   loadApiKey(); // For AI
+  updateEduSitesToggle();
 });

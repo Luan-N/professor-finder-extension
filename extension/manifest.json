@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Professor Match",
+  "name": "Professor Finder",
   "version": "0.1.0",
   "description": "Personalized professor information and review analysis.",
   "permissions": [
@@ -17,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Professor Match",
+    "default_title": "Professor Finder",
     "default_popup": "popup.html"
   },
   "content_scripts": [

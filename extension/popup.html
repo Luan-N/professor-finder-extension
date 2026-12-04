@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Professor Match</title>
+    <title>Professor Finder</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
     <header class="popup-header">
       <div>
-        <div class="popup-eyebrow">PROFESSOR MATCH</div>
+        <div class="popup-eyebrow">PROFESSOR FINDER</div>
         <h1>Settings</h1>
       </div>
     </header>
@@ -29,6 +29,10 @@
         <div class="section-heading stacked-heading">
           <h2>Site permissions</h2>
           <p id="site-status" class="muted-text"></p>
+        </div>
+
+        <div class="domain-form">
+          <button id="toggleEduSitesButton" class="button button-secondary"></button>
         </div>
 
         <button id="allowCurrentSiteButton" class="button button-success">Enable on this site</button>
@@ -62,6 +66,10 @@
         </div>
       </section>
     </main>
+
+    <footer class="popup-footer">
+      <a href="https://luan-n.github.io/professor-match-extension/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+    </footer>
 
     <script src="popup.js"></script>
   </body>

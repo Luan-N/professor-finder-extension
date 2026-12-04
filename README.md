@@ -1,6 +1,8 @@
-# Professor Match
+# Professor Finder
 
-Professor Match is a Chrome/Chromium extension that finds professors on web pages, shows their Rate My Professors information, and can answer questions about a selected professor with an AI provider.
+Professor Finder is a Chrome/Chromium extension that finds professors on web pages, shows their Rate My Professors information, and can answer questions about a selected professor with an AI provider.
+
+Privacy policy: https://luan-n.github.io/professor-match-extension/privacy.html
 
 ## Run the extension locally
 
@@ -12,9 +14,9 @@ There is no build command or dependency installation. To run the project:
 4. Click **Load unpacked**.
 5. Select the repository's `extension/` directory (the folder containing `manifest.json`).
 6. The extension opens its setup page automatically. If it does not, click the extension's **Details** button and open `extension/onboarding.html`, or reload the extension.
-7. Search for and select your school. Professor Match will download the school's professor metadata from Rate My Professors.
+7. Search for and select your school. Professor Finder will download the school's professor metadata from Rate My Professors.
 
-After setup, open a supported school or other website and click the extension icon. Use **Enable on this site** for non-`.edu` sites. Professor names found on the page will be marked, and clicking a mark opens the professor panel.
+After setup, open a supported school or other website and click the extension icon. `.edu` pages are enabled by default; use **Disable on all .edu sites** in the popup if you want to turn off automatic scanning there. Use **Enable on this site** for non-`.edu` sites. Professor names found on the page will be marked, and clicking a mark opens the professor panel.
 
 ## API keys
 
@@ -34,7 +36,7 @@ Keys are saved in this browser profile's extension storage. Do not commit API ke
 
 ## Reloading after code changes
 
-After editing a source file, return to `chrome://extensions` and click **Reload** on Professor Match. Refresh any already-open web pages so the updated content script is injected.
+After editing a source file, return to `chrome://extensions` and click **Reload** on Professor Finder. Refresh any already-open web pages so the updated content script is injected.
 
 ## Troubleshooting
 
