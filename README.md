@@ -2,7 +2,7 @@
 
 Professor Finder is a Chrome/Chromium extension that finds professors on web pages, shows their Rate My Professors information, and can answer questions about a selected professor with an AI provider.
 
-Privacy policy: https://luan-n.github.io/professor-match-extension/privacy.html
+Privacy policy: https://luan-n.github.io/professor-finder/privacy.html
 
 ## Run the extension locally
 
