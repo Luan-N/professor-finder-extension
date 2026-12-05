@@ -58,32 +58,42 @@
     <ul>
       <li>
         <strong>Extension settings:</strong> selected school, enabled website
-        domains, saved preferences, and short-term assistant conversations.
+        domains, the local record of setup consent, saved preferences, and
+        assistant conversations. These settings remain on the device.
       </li>
       <li>
-        <strong>Webpage content:</strong> on enabled pages, the extension looks
-        for professor names and related course text so it can display professor
-        markers and information. When the AI assistant is used, the extension
-        sends the current page title, URL, and up to 24,000 characters of visible
-        page text to the Professor Finder backend with each question. The AI
-        service receives that page text only if needed to answer the question.
+        <strong>Webpage content:</strong> after setup, on enabled sites the
+        extension scans visible text in webpages and their frames to find
+        professor names and related course text, then displays matching
+        professor information. .edu sites are enabled by default; users can
+        disable them or enable specific sites. When the AI assistant is used,
+        the current page title, URL, and up to 24,000 characters of visible page
+        text are sent to Professor Finder's online services with each question. That
+        page text is sent onward to the AI service when needed to answer the
+        question.
       </li>
       <li>
         <strong>Professor information:</strong> professor metadata and review
         information may be requested from Rate My Professors when needed by the
-        extension. For course-specific AI questions, the backend can request up
+        extension. For course-specific AI questions, Professor Finder can request up
         to 30 reviews per professor filtered to the named course. Reviews for
         multiple professors may be fetched concurrently.
       </li>
       <li>
+        <strong>School search:</strong> the school name entered during setup is
+        sent to Rate My Professors to find matching schools. After selection,
+        Professor Finder downloads public professor metadata for that school.
+      </li>
+      <li>
         <strong>AI assistant context:</strong> when the assistant is used, its
-        question, conversation history, professor directory and metadata, and
-        current page title, URL, and visible page text may be sent to the
-        Professor Finder backend. For SJSU Computer Science syllabus questions
-        and professor comparisons, the backend may also fetch matching public
-        syllabus PDFs and send their extracted text to the AI service. The
-        backend sends page text and review information onward only when needed
-        to answer the request.
+        question, conversation history, selected professor and comparison
+        information, professor directory, and current page title, URL, and
+        visible page text are shared with services that provide Professor
+        Finder's AI feature. Settings such as enabled website domains remain
+        on the device and are not sent with AI requests. For SJSU Computer
+        Science syllabus questions and professor comparisons, Professor
+        Finder may also retrieve matching public syllabus PDFs and include
+        their extracted text in the information used to answer.
       </li>
     </ul>
 
@@ -94,14 +104,15 @@
       answering user questions.
     </p>
     <p>
-      When the user uses an AI feature, the extension sends the question and
-      available context to the Professor Finder backend hosted on Cloudflare.
-      The backend sends the question and relevant context, including needed
-      professor reviews and, for SJSU CS syllabus questions or comparisons,
-      extracted text from matching public syllabus PDFs, to the Kilo AI Gateway using its
-      kilo-auto/small route. Kilo may route a request to a third-party model
-      provider. These services process information under their own privacy
-      policies and terms.
+      When the user uses an AI feature, the question and information needed to
+      answer it are shared with the service providers that support that
+      feature, including online infrastructure and third-party AI services.
+      Information sent for an answer may include conversation history,
+      professor details, relevant page text, Rate My Professors information or
+      reviews, and, for SJSU CS syllabus questions or comparisons, text
+      extracted from matching public syllabi. AI services process this
+      information under their own privacy policies and terms; the services
+      used to generate a response may vary.
     </p>
 
     <h2>Storage and retention</h2>
@@ -114,16 +125,15 @@
       and token counts when available.
     </p>
     <p>
-      Professor Finder does not use a backend database or intentionally retain
-      webpage content or AI requests after processing them. Cloudflare, Kilo,
-      and routed model providers may process or retain requests according to
-      their own policies.
+      Professor Finder does not intentionally retain webpage content or AI
+      requests after processing them. External service providers may process
+      or retain requests according to their own policies.
     </p>
 
     <h2>Security</h2>
     <p>
-      Network requests made by the extension and backend use HTTPS. Professor
-      Finder does not sell browsing data or use it for advertising.
+      Professor Finder transmits data over HTTPS. It does not sell browsing
+      data or use it for advertising.
     </p>
 
     <h2>Changes to this policy</h2>

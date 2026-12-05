@@ -11,6 +11,22 @@
     <h1>Welcome to Professor Finder</h1>
     <p>Select your school to get started. You can change this selection later.</p>
 
+    <section class="privacy-notice" aria-labelledby="privacy-notice-title">
+      <h2 id="privacy-notice-title">What Professor Finder accesses</h2>
+      <p>Professor Finder scans text on sites you enable to find professor mentions. .edu sites are on by default; you
+        can change this in Settings.</p>
+      <p>When you use AI, your question, chat history, professor and review details, and the current page title, URL,
+        and text may be shared with AI services to answer you.</p>
+      <p><a href="https://luan-n.github.io/professor-finder-extension/privacy.html" target="_blank"
+          rel="noopener noreferrer">Read the Privacy Policy</a></p>
+    </section>
+
+    <label class="privacy-consent">
+      <input id="privacyConsent" type="checkbox">
+      <span>I understand how Professor Finder reads enabled pages and handles AI questions as described above and in the
+        Privacy Policy.</span>
+    </label>
+
     <label for="schoolName">School</label>
     <input id="schoolName" type="search" placeholder="Start typing your school" autocomplete="off">
     <p id="searchStatus" role="status" aria-live="polite"></p>

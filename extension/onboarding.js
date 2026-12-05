@@ -3,6 +3,7 @@ const schoolInput = document.getElementById("schoolName");
 const resultsList = document.getElementById("schoolResults");
 const searchStatus = document.getElementById("searchStatus");
 const continueButton = document.getElementById("continueButton");
+const privacyConsent = document.getElementById("privacyConsent");
 
 // State variables for search functionality
 let selectedSchool = null;
@@ -39,7 +40,7 @@ function renderResults(schools) {
       // Update state when a school is selected
       selectedSchool = school;
       schoolInput.value = school.name;
-      continueButton.disabled = false;
+      continueButton.disabled = !privacyConsent.checked;
       // Clear results and update status
       resultsList.replaceChildren();
       searchStatus.textContent = "School selected.";
@@ -49,6 +50,13 @@ function renderResults(schools) {
     resultsList.append(item);
   }
 }
+
+privacyConsent.addEventListener("change", () => {
+  continueButton.disabled = !selectedSchool || !privacyConsent.checked;
+  if (privacyConsent.checked && schoolInput.value.trim() && !selectedSchool) {
+    searchSchools();
+  }
+});
 
 /**
  * Performs a GraphQL search for schools using the RateMyProfessors API
@@ -265,6 +273,12 @@ async function searchSchools() {
   selectedSchool = null;
   continueButton.disabled = true;
 
+  if (!privacyConsent.checked) {
+    resultsList.replaceChildren();
+    searchStatus.textContent = "Accept the data-use notice to search for your school.";
+    return;
+  }
+
   if (!text) {
     clearSearchTimer();
     resultsList.replaceChildren();
@@ -305,6 +319,14 @@ schoolInput.addEventListener("input", () => {
   selectedSchool = null;
   continueButton.disabled = true;
 
+  if (!privacyConsent.checked) {
+    resultsList.replaceChildren();
+    searchStatus.textContent = text
+      ? "Accept the data-use notice to search for your school."
+      : "";
+    return;
+  }
+
   if (!text) {
     resultsList.replaceChildren();
     searchStatus.classList.remove("is-loading");
@@ -324,6 +346,10 @@ schoolInput.addEventListener("input", () => {
 
 // Event listener for continue button
 continueButton.addEventListener("click", async () => {
+  if (!privacyConsent.checked) {
+    searchStatus.textContent = "Please review and accept the data-use notice before continuing.";
+    return;
+  }
   if (!selectedSchool) {
     searchStatus.textContent = "Please select a school from the results.";
     return;
@@ -336,6 +362,7 @@ continueButton.addEventListener("click", async () => {
   searchStatus.textContent = "Saving school and loading professor data...";
 
   await chrome.storage.local.set({
+    privacyConsentGivenAt: Date.now(),
     schoolId: selectedSchool.id,
     schoolLegacyId: selectedSchool.legacyId,
     schoolName: selectedSchool.name,

@@ -63,19 +63,16 @@ async function readBackendAgentStream(response, sender) {
 
 async function getFrontendAgentData(professor, comparisonProfessors, userQuestion, pageContext, conversationContext) {
   const frontendData = await chrome.storage.local.get(null);
-  const sanitizedFrontendData = { ...frontendData };
-
-  // Never send provider credentials to the backend.
-  delete sanitizedFrontendData.apiKey;
-  delete sanitizedFrontendData.geminiApiKey;
-
   return {
-    ...sanitizedFrontendData,
+    // Send the full professor directory for agent tool calls, while keeping
+    // unrelated local settings such as allowed domains on the user's device.
+    professors: Array.isArray(frontendData.professors) ? frontendData.professors : [],
+    schoolName: typeof frontendData.schoolName === "string" ? frontendData.schoolName : "",
     professor,
-    comparisonProfessors,
+    comparisonProfessors: Array.isArray(comparisonProfessors) ? comparisonProfessors : [],
     pageContext: pageContext || { title: "", url: "", text: "" },
-    userQuestion,
-    conversationContext
+    userQuestion: String(userQuestion || ""),
+    conversationContext: conversationContext || { messages: [], auditTrail: [] }
   };
 }
 

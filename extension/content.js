@@ -410,28 +410,40 @@ function createProfessorPopover(professors, onSelect, marker) {
 
 function positionProfessorPopover(popover, marker) {
   const padding = 8;
+  const gap = 10;
   const markerRect = marker.getBoundingClientRect();
 
   popover.style.visibility = "hidden";
   const popoverRect = popover.getBoundingClientRect();
   const width = popoverRect.width;
   const height = popoverRect.height;
+  const right = window.innerWidth - markerRect.right - gap - padding;
+  const left = markerRect.left - gap - padding;
 
-  // The popover is fixed, so use viewport coordinates directly. Adding page
-  // scroll offsets here would move it away from the clicked marker on pages
-  // with their own scrolling/layout containers.
-  let left = markerRect.left;
-  left = Math.min(left, window.innerWidth - width - padding);
-  left = Math.max(left, padding);
+  // Prefer placing the card beside the clicked name so it never covers it.
+  let leftPosition;
+  let top;
+  if (right >= width) {
+    leftPosition = markerRect.right + gap;
+    top = markerRect.top + (markerRect.height / 2) - (height / 2);
+  } else if (left >= width) {
+    leftPosition = markerRect.left - width - gap;
+    top = markerRect.top + (markerRect.height / 2) - (height / 2);
+  } else {
+    // On narrow viewports, place the card below or above the name instead.
+    leftPosition = Math.max(padding, Math.min(markerRect.left, window.innerWidth - width - padding));
+    const below = window.innerHeight - markerRect.bottom - gap - padding;
+    const above = markerRect.top - gap - padding;
+    if (below >= height || below >= above) {
+      top = markerRect.bottom + gap;
+    } else {
+      top = markerRect.top - height - gap;
+    }
+  }
 
-  // Center the popover on the clicked row so it stays visually connected to
-  // the professor, then keep it inside the current viewport when possible.
-  let top = markerRect.top + (markerRect.height / 2) - (height / 2);
-  const viewportTop = padding;
-  const viewportBottom = window.innerHeight - height - padding;
-  top = Math.max(viewportTop, Math.min(top, viewportBottom));
+  top = Math.max(padding, Math.min(top, window.innerHeight - height - padding));
 
-  popover.style.left = `${left}px`;
+  popover.style.left = `${leftPosition}px`;
   popover.style.top = `${top}px`;
   popover.style.visibility = "visible";
 }

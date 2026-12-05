@@ -2,7 +2,13 @@
   "manifest_version": 3,
   "name": "Professor Finder",
   "version": "0.1.0",
-  "description": "Personalized professor information and review analysis.",
+  "description": "Find professor mentions on enabled pages; view ratings, reviews, and syllabi. Optional AI sends page text to our backend and Kilo.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": [
     "storage",
     "activeTab"
@@ -16,6 +22,10 @@
   },
   "action": {
     "default_title": "Professor Finder",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    },
     "default_popup": "popup.html"
   },
   "content_scripts": [
